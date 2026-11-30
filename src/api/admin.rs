@@ -61,6 +61,18 @@ pub struct PublicationServerUris {
     pub rsync_jail: uri::Rsync,
 }
 
+impl PublicationServerUris {
+    pub fn verify_uris(&self) -> KrillResult<()> {
+        if !self.rrdp_base_uri.path().ends_with("/") {
+            Err(Error::custom("RRDP base URI does not end with a /"))
+        } else if self.rsync_jail.ends_with("/") {
+            Err(Error::custom("rsync base URI does not end with a /"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
 
 //------------ PublisherSummaryInfo ------------------------------------------
 
