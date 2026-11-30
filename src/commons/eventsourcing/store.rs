@@ -6,20 +6,24 @@ use std::{error, fmt};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex, RwLock};
-use log::{error, trace};
+use std::sync::{Arc, RwLock};
+use log::{error, trace, warn};
 use rpki::ca::idexchange::MyHandle;
 use rpki::repository::x509::Time;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use crate::api::history::{
-    CommandHistory, CommandHistoryCriteria, CommandHistoryRecord
+    CommandHistory, CommandHistoryCriteria, CommandHistoryRecord,
+    CommandSummary,
 };
 use crate::commons::error::KrillIoError;
 use crate::commons::storage::{
     Ident, KeyValueError, KeyValueStore, OpenStoreError, StorageSystem,
 };
-use super::agg::{Aggregate, Command, InitCommand, StoredCommand};
+use crate::commons::version::KrillVersion;
+use super::agg::{
+    Aggregate, Command, InitCommand, StoredCommand, WithStorableDetails
+};
 
 
 //------------ Storable ------------------------------------------------------
@@ -56,9 +60,6 @@ pub struct AggregateStore<A: Aggregate> {
 
     /// A cache for the last seen version of an instance.
     cache: RwLock<HashMap<MyHandle, Arc<A>>>,
-
-    /// A cache for the command history of an instance.
-    history_cache: Option<Mutex<HashMap<MyHandle, Vec<CommandHistoryRecord>>>>,
 }
 
 /// # Starting up
@@ -70,11 +71,8 @@ impl<A: Aggregate> AggregateStore<A> {
     pub fn create(
         storage: &StorageSystem,
         namespace: &Ident,
-        use_history_cache: bool,
     ) -> Result<Self, OpenStoreError> {
-        Ok(Self::create_from_kv(
-            storage.open(namespace)?, use_history_cache
-        ))
+        Ok(Self::create_from_kv(storage.open(namespace)?))
     }
 
     /// Creates a store for upgrades using the given storage URL and namespace.
@@ -84,27 +82,19 @@ impl<A: Aggregate> AggregateStore<A> {
     pub fn create_upgrade_store(
         storage: &StorageSystem,
         namespace: &Ident,
-        use_history_cache: bool,
     ) -> Result<Self, OpenStoreError> {
         Ok(Self::create_from_kv(
-            storage.open_upgrade(namespace)?, use_history_cache,
+            storage.open_upgrade(namespace)?
         ))
     }
 
     /// Creates a store for upgrades using the given key-value store.
     fn create_from_kv(
         kv: KeyValueStore,
-        use_history_cache: bool,
     ) -> Self {
         Self {
             kv,
             cache: RwLock::new(HashMap::new()),
-            history_cache: if use_history_cache {
-                Some(Mutex::new(HashMap::new()))
-            }
-            else {
-                None
-            },
         }
     }
 
@@ -536,6 +526,82 @@ impl<'a, A: Aggregate<Context<'a> = ()>> AggregateStore<A> {
 }
 
 
+//--- Command Archive
+
+impl<A: Aggregate> AggregateStore<A> {
+    /// Archives the commands for this aggregate.
+    pub fn archive_commands(
+        &self, handle: &MyHandle, limit: usize,
+    ) -> Result<(), AggregateStoreError> {
+        let scope = Self::scope_for_agg(handle);
+        self.kv.execute(Some(&scope), |kv| {
+            let Some(snapshot) = kv.get::<A>(
+                Some(&scope), Self::key_for_snapshot()
+            )? else {
+                warn!("Nothing to archive for {handle}: no snapshot found.");
+                return Ok(Ok(()))
+            };
+            let version = snapshot.version();
+
+            // Collect the list of commands we are going to archive.
+            let commands = kv.list_keys(Some(&scope))?;
+            let mut commands: Vec<_> = commands.into_iter().filter_map(|key| {
+                let count = key.as_str().strip_prefix(
+                    "command-"
+                )?.strip_suffix(".json")?;
+                let Ok(count) = u64::from_str(count) else {
+                    return None;
+                };
+                if count > version {
+                    return None;
+                }
+                Some((key, count))
+            }).collect();
+            if commands.is_empty() {
+                warn!("Nothing to archive for {handle}: no commands found.");
+                return Ok(Ok(()))
+            }
+            commands.sort_by_key(|cmd| cmd.1);
+
+            for chunk in commands.chunks(limit) {
+                // Create the archive and add all the commands.
+                let mut archive = AggregateArchive {
+                    start: chunk.first().map(|item| item.1).unwrap_or(0),
+                    end: chunk.last().map(|item| item.1).unwrap_or(0),
+                    krill_version: KrillVersion::code_version(),
+                    handle: handle.clone(),
+                    commands: Vec::new(),
+                };
+
+                for (key, _) in chunk {
+                    let command = kv.get::<StoredCommand<A>>(
+                        Some(&scope), key
+                    )?;
+                    if let Some(command) = command {
+                        archive.commands.push(
+                            ArchivedCommand::from_command(&command)
+                        )
+                    }
+                }
+
+                // Store the archive.
+                kv.store(
+                    Some(&scope), &Self::key_for_archive(archive.start),
+                    &archive
+                )?;
+
+                // Delete all the commands.
+                for (key, _) in chunk {
+                    kv.delete(Some(&scope), key)?;
+                }
+            }
+
+            Ok(Ok(()))
+        })?
+    }
+}
+
+
 //--- Command History
 
 impl<A: Aggregate> AggregateStore<A> {
@@ -545,21 +611,9 @@ impl<A: Aggregate> AggregateStore<A> {
         id: &MyHandle,
         criteria: CommandHistoryCriteria,
     ) -> Result<CommandHistory, AggregateStoreError> {
-        // If we have history cache, then first update it, and use that.
-        // Otherwise parse *all* commands in history.
-        match &self.history_cache {
-            Some(mutex) => {
-                let mut cache_lock = mutex.lock().unwrap();
-                let records = cache_lock.entry(id.clone()).or_default();
-                self.update_history_records(id, records)?;
-                Ok(Self::command_history_for_records(criteria, records))
-            }
-            None => {
-                let mut records = vec![];
-                self.update_history_records(id, &mut records)?;
-                Ok(Self::command_history_for_records(criteria, &records))
-            }
-        }
+        let mut records = vec![];
+        self.update_history_records(id, &mut records)?;
+        Ok(Self::command_history_for_records(criteria, &records))
     }
 
     /// Updates history records for a given aggregate.
@@ -655,6 +709,75 @@ impl<A: Aggregate> AggregateStore<A> {
         ).finish_with_extension(
             const { Ident::make("json") }
         )
+    }
+
+    /// Returns the key for the archive starting at the given version.
+    fn key_for_archive(version: u64) -> Box<Ident> {
+        Ident::builder(
+            const { Ident::make("archive-") }
+        ).push_u64(
+            version
+        ).finish_with_extension(
+            const { Ident::make("json") }
+        )
+    }
+}
+
+
+//------------ AggregateArchive ----------------------------------------------
+
+/// The content of an aggregate archive.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct AggregateArchive {
+    /// The version of the first command in this archive.
+    start: u64,
+
+    /// The version of the last command in this archive.
+    end: u64,
+
+    /// The version of Krill that crated the archive.
+    krill_version: KrillVersion,
+
+    /// The handle of the aggregate.
+    handle: MyHandle,
+
+    /// The commands in the archive.
+    commands: Vec<ArchivedCommand>,
+}
+
+
+//------------ ArchivedCommand -----------------------------------------------
+
+/// A single archived command.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct ArchivedCommand {
+    /// The actor that created the command.
+    pub actor: String,
+
+    /// The time the command was created.
+    pub time: Time,
+
+    /// The version of the entity the command was applied to.
+    pub version: u64,
+
+    /// The raw details of the command as stored.
+    pub details: serde_json::Value,
+
+    /// The generic command summary.
+    pub summary: CommandSummary,
+}
+
+impl ArchivedCommand {
+    fn from_command<A: Aggregate>(
+        command: &StoredCommand<A>
+    ) -> Self {
+        Self {
+            actor: command.actor().into(),
+            time: command.time(),
+            version: command.version(),
+            details: command.details().to_json_value(),
+            summary: command.details().summary(),
+        }
     }
 }
 

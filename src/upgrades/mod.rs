@@ -1309,7 +1309,6 @@ mod tests {
 
         let properties_manager = PropertiesManager::create(
             &mem_storage,
-            config.use_history_cache,
         ).unwrap();
 
         prepare_upgrade_data_migrations(

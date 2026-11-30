@@ -1302,14 +1302,12 @@ mod tests {
                 AggregateStore::create(
                     storage_uri,
                     const { Ident::make("ta_signer") },
-                    false,
                 )
                 .unwrap();
             let ta_proxy_store: AggregateStore<TrustAnchorProxy> =
                 AggregateStore::create(
                     storage_uri,
                     const { Ident::make("ta_proxy") },
-                    false,
                 )
                 .unwrap();
 

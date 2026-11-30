@@ -263,7 +263,7 @@ impl TestConfig {
             #[cfg(unix)]
             unix_users: HashMap::new(),
             storage_uri: self.storage_uri,
-            use_history_cache: false,
+            use_history_cache: None,
             tls_keys_dir: Some(self.data_dir.path().join(HTTPS_SUB_DIR)),
             repo_dir: Some(self.data_dir.path().join(REPOSITORY_DIR)),
             ta_support_enabled: false, /* but, enabled by testbed where

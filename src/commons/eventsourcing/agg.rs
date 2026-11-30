@@ -45,7 +45,7 @@ pub trait Aggregate: Storable + 'static {
     >;
 
     /// The type representing the details of a command to be stored.
-    type StorableCommandDetails: WithStorableDetails;
+    type StorableCommandDetails: WithStorableDetails + fmt::Display;
 
     /// The type representing the initial event.
     type InitEvent: InitEvent;
@@ -201,6 +201,10 @@ pub trait WithStorableDetails: Storable {
     /// will not contain any data for reporting. This should be fine, as
     /// all relevant data for history will be in the init event.
     fn make_init() -> Self;
+
+    fn to_json_value(&self) -> serde_json::Value {
+        to_json_value(self)
+    }
 }
 
 
@@ -641,10 +645,7 @@ impl<A: Aggregate> StoredCommand<A> {
     }
 
     /// Returns the history details of the command.
-    pub fn to_history_details(&self) -> api::history::CommandDetails
-    where
-        <A as Aggregate>::StorableCommandDetails: fmt::Display
-    {
+    pub fn to_history_details(&self) -> api::history::CommandDetails {
         api::history::CommandDetails {
             actor: self.actor.clone(),
             time: self.time,

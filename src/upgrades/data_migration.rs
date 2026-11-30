@@ -57,9 +57,7 @@ pub fn migrate(
     // Update the config file with the new target_storage
     // and perform a normal data migration - the source data
     // could be for an older version of Krill.
-    let properties_manager = PropertiesManager::create(
-        target_storage, false
-    )?;
+    let properties_manager = PropertiesManager::create(target_storage)?;
 
     info!("-----------------------------------------------------------");
     info!("STEP 2: Upgrade data to current Krill version (if needed)");
@@ -167,8 +165,7 @@ pub fn check_agg_store<A: Aggregate>(
 ) -> UpgradeResult<AggregateStore<A>> {
     info!("");
     info!("Verify: {name}");
-    let store: AggregateStore<A> =
-        AggregateStore::create(storage, ns, false)?;
+    let store: AggregateStore<A> = AggregateStore::create(storage, ns)?;
     if !store.list()?.is_empty() {
         store.warm()?;
         info!("Ok");

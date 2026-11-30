@@ -49,9 +49,7 @@ impl RepositoryManager {
         storage: &StorageSystem,
     ) -> Result<Self, Error> {
         Ok(RepositoryManager {
-            access: RepositoryAccessProxy::create(
-                storage, config.use_history_cache
-            )?,
+            access: RepositoryAccessProxy::create(storage)?,
             content: RepositoryContentProxy::create(storage)?,
             rrdp_updates_config: config.rrdp_updates_config,
         })
