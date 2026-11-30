@@ -122,7 +122,7 @@ impl CaManager {
         // Create the AggregateStore for the event-sourced `CertAuth`
         // structures that handle most CA functions.
         let ca_store = AggregateStore::<CertAuth>::create(
-            storage, CASERVER_NS, config.use_history_cache,
+            storage, CASERVER_NS
         )?;
 
         if let Err(e) = ca_store.warm() {
@@ -157,7 +157,7 @@ impl CaManager {
         // Create TA proxy store if we need it.
         let ta_proxy_store = if config.ta_proxy_enabled() {
             Some(AggregateStore::<TrustAnchorProxy>::create(
-                storage, TA_PROXY_SERVER_NS, config.use_history_cache,
+                storage, TA_PROXY_SERVER_NS
             )?)
         }
         else {
@@ -166,7 +166,7 @@ impl CaManager {
 
         let ta_signer_store = if config.ta_signer_enabled() {
             Some(AggregateStore::create(
-                storage, TA_SIGNER_SERVER_NS, config.use_history_cache,
+                storage, TA_SIGNER_SERVER_NS
             )?)
         }
         else {

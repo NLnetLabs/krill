@@ -37,15 +37,11 @@ impl PublicationServerRepositoryAccessMigration {
         let current_kv_store = storage.open(PUBSERVER_NS)?;
         let new_kv_store = storage.open_upgrade(PUBSERVER_NS)?;
         let new_agg_store = AggregateStore::create_upgrade_store(
-            storage,
-            PUBSERVER_NS,
-            false,
+            storage, PUBSERVER_NS
         )?;
 
         let store_migration = PublicationServerRepositoryAccessMigration {
-            current_kv_store,
-            new_kv_store,
-            new_agg_store,
+            current_kv_store, new_kv_store, new_agg_store
         };
 
         if store_migration

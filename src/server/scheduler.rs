@@ -530,7 +530,7 @@ fn update_snapshots(krill: &KrillRuntime) -> Result<TaskResult, FatalError> {
         storage: &StorageSystem,
         namespace: &Ident,
     ) {
-        match AggregateStore::<A>::create(storage, namespace, false) {
+        match AggregateStore::<A>::create(storage, namespace) {
             Err(e) => {
                 // Note: this is highly unlikely.. probably something else
                 // is broken and Krill       would

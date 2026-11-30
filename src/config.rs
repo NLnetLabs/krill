@@ -56,10 +56,6 @@ use crate::commons::crypto::{KmipSignerConfig, Pkcs11SignerConfig};
 pub struct ConfigDefaults;
 
 impl ConfigDefaults {
-    fn dflt_true() -> bool {
-        true
-    }
-
     pub fn ip() -> Vec<IpAddr> {
         vec![IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))]
     }
@@ -509,8 +505,8 @@ pub struct Config {
     )]
     pub storage_uri: StorageUri,
 
-    #[serde(default = "ConfigDefaults::dflt_true")]
-    pub use_history_cache: bool,
+    // This is obsolete and will be removed.
+    pub use_history_cache: Option<bool>,
 
     pub tls_keys_dir: Option<PathBuf>,
 
@@ -1237,7 +1233,7 @@ impl Config {
             port,
             https_mode,
             storage_uri: storage_uri.clone(),
-            use_history_cache: false,
+            use_history_cache: None,
             tls_keys_dir: data_dir.map(|d| d.join(HTTPS_SUB_DIR)),
             #[cfg(unix)]
             unix_socket_enabled: false,
@@ -1659,6 +1655,13 @@ impl Config {
                 "'{}' cannot be used as the 'one_off_signer' as no signer with that name is defined",
                 self.one_off_signer.name()
             )));
+        }
+
+        if self.use_history_cache.is_some() {
+            warn!(
+                "Deprecated option 'use_history_cache' encountered \
+                 in config file."
+            );
         }
 
         Ok(())

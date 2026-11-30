@@ -308,9 +308,7 @@ impl<A: Aggregate> GenericUpgradeAggregateStore<A> {
         } else {
             let new_kv_store = storage.open_upgrade(name_space)?;
             let new_agg_store = AggregateStore::<A>::create_upgrade_store(
-                storage,
-                name_space,
-                false,
+                storage, name_space,
             )?;
 
             let store_migration = GenericUpgradeAggregateStore {

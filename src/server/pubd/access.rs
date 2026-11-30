@@ -53,10 +53,9 @@ impl RepositoryAccessProxy {
     /// Creates a new repository access proxy
     pub fn create(
         storage: &StorageSystem,
-        use_history_cache: bool
     ) -> KrillResult<Self> {
         let store = AggregateStore::<RepositoryAccess>::create(
-            storage, PUBSERVER_NS, use_history_cache,
+            storage, PUBSERVER_NS
         )?;
         let key = MyHandle::from_str(PUBSERVER_DFLT).unwrap();
 
