@@ -41,6 +41,9 @@ pub struct KrillServer {
 
     /// The Krill process if it is running.
     process: Option<process::Child>,
+
+    /// A user supplied friendly name.
+    name: String,
 }
 
 impl KrillServer {
@@ -60,10 +63,11 @@ impl KrillServer {
             public_listen,
             is_testbed,
             process: None,
+            name: name.to_string(),
         };
         fs::create_dir_all(&res.server_dir).unwrap();
         res.make_conf();
-        res.start(name.to_string());
+        res.start();
         res
     }
 }
@@ -242,11 +246,8 @@ impl KrillServer {
         }
     }
 
-    /// Starts or restarts Krill.
-    fn start(&mut self, name: String) {
-        if let Some(mut child) = self.process.take() {
-            child.kill().unwrap();
-        }
+    /// Starts Krill.
+    pub fn start(&mut self) {
         println!(
             "Attempting to start Krill using binary '{}'",
             self.krill_bin.display()
@@ -264,9 +265,19 @@ impl KrillServer {
             .spawn()
             .unwrap();
 
-        prefix_process_output(name, &mut process);
+        prefix_process_output(&self.name, &mut process);
 
         self.process = Some(process);
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(mut child) = self.process.take() {
+            child.kill().unwrap();
+        }
+    }
+
+    pub fn restart(&mut self) {
+        self.start();
     }
 }
 

@@ -5,6 +5,7 @@
 //! to them, and then verifying the results by checking the data set output
 //! by a Routinator validation run.
 
+use krill::api::ca::ArchiveCaCommands;
 // TODO: Prefix logging output by name of instance/service/binary producing
 // the log output, e.g. Krill server 1, Krill server 2, Routinator, etc.
 use krilltest::environment::Environment;
@@ -18,6 +19,7 @@ use std::str::FromStr;
 use std::sync::Mutex;
 use std::time::Duration;
 use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use clap::Parser;
 use clap::crate_version;
@@ -150,6 +152,18 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
     // “ROA/ASPA”. Then initially just do one months time jumps and see that
     // everything is still being published."
 
+    let start_time: i64 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .try_into()
+        .unwrap();
+    let seven_days: i64 =
+        (Duration::from_hours(24) * 7).as_secs().try_into().unwrap();
+
+    let mut time_now = start_time;
+    set_clock(time_now);
+
     let testbed = CaHandle::from_str("testbed").unwrap();
     let some_rcn = ResourceClassName::from("some_rcn");
 
@@ -177,6 +191,7 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
         Some(&some_rcn),
     )
     .await?;
+    sleep(Duration::from_secs(2)).await;
     krillc_1
         .roas_update(
             &ca_1_1,
@@ -190,6 +205,7 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
     assert!(wait_for_objects(&krillc_1, &ca_1_1, &[&roa_1_1]).await?);
 
     // Setup Krill 2
+    sleep(Duration::from_secs(2)).await;
     eprintln!(">>>> Setup Krill 2");
     env.add_krill_with_proxy("krill2", false).await;
     let krill_2 = env.krill("krill2");
@@ -209,6 +225,7 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
         .unwrap();
 
     // Setup Krill 3
+    sleep(Duration::from_secs(2)).await;
     eprintln!(">>>> Setup Krill 3");
     env.add_krill_with_proxy("krill3", false).await;
     let krill_3 = env.krill("krill3");
@@ -233,6 +250,7 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
     )
     .await
     .unwrap();
+    sleep(Duration::from_secs(2)).await;
     eprintln!(">>>> Update ROA 3.1 objects");
     krillc_3
         .roas_update(
@@ -248,6 +266,7 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
     assert!(
         wait_for_objects2(&krillc_3, &krillc_2, &ca_3_1, &[&roa_3_1]).await?
     );
+    sleep(Duration::from_secs(2)).await;
     eprintln!(">>>> Register CA 3.2 under CA 2");
     add_ca_under_remote_parent(
         &krillc_3,
@@ -258,6 +277,7 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
     )
     .await
     .unwrap();
+    sleep(Duration::from_secs(2)).await;
     eprintln!(">>>> Update ROA 3.2 objects");
     krillc_3
         .roas_update(
@@ -273,6 +293,7 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
     assert!(
         wait_for_objects2(&krillc_3, &krillc_2, &ca_3_2, &[&roa_3_2]).await?
     );
+    sleep(Duration::from_secs(2)).await;
 
     // Fetch the Krill TAL and install it in the Routinator extra tals
     // directory.
@@ -301,7 +322,65 @@ async fn test_pr_1426(env: &mut Environment) -> Result<Success, Error> {
             found = true;
             break;
         }
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        sleep(Duration::from_secs(1)).await;
+    }
+
+    if !found {
+        eprintln!(">>>> Fetching Routinator VRPs report");
+        report = Some(env.routinator().vrps());
+        assert_eq!(
+            report.as_ref().unwrap().roas,
+            [
+                roa_1_1.clone().into(),
+                roa_3_1.clone().into(),
+                roa_3_2.clone().into()
+            ]
+        );
+    }
+
+    eprintln!(
+        "{}",
+        serde_json::to_string_pretty(&report.unwrap().roas).unwrap()
+    );
+
+    sleep(Duration::from_secs(2)).await;
+    eprintln!(">>>> Stopping Krill 3");
+    env.krill_mut("krill3").stop();
+
+    eprintln!(">>>> Advancing time by 7 days");
+    time_now += seven_days;
+    set_clock(time_now);
+
+    eprintln!(">>>> Starting Krill 3");
+    env.krill_mut("krill3").start();
+
+    sleep(Duration::from_secs(2)).await;
+    eprintln!(">>>> Bulk archiving Krill 3 CAs");
+    krillc_3
+        .bulk_archive_cas(ArchiveCaCommands { limit: 100 })
+        .await
+        .unwrap();
+
+    sleep(Duration::from_secs(2)).await;
+    // Do a Routinator validation run and fetch the available VRPs.
+    let mut found = false;
+    let mut report = None;
+    for _ in 0..10 {
+        eprintln!(">>>> Fetching Routinator VRPs report");
+        report = Some(env.routinator().vrps());
+
+        eprintln!(">>>> Verifying Routinator VRPs report");
+        if report.as_ref().unwrap().roas
+            == [
+                roa_1_1.clone().into(),
+                roa_3_1.clone().into(),
+                roa_3_2.clone().into(),
+            ]
+        {
+            found = true;
+            break;
+        }
+        sleep(Duration::from_secs(1)).await;
     }
 
     if !found {
