@@ -35,7 +35,7 @@ fn main() {
         Command::Prepare(_prepare) => {
             let storage = StorageSystem::new(config.storage_uri.clone());
             let properties_manager = match PropertiesManager::create(
-                &storage, config.use_history_cache,
+                &storage
             ) {
                 Ok(mgr) => mgr,
                 Err(e) => {
