@@ -22,7 +22,8 @@ use crate::commons::storage::{
 };
 use crate::commons::version::KrillVersion;
 use super::agg::{
-    Aggregate, Command, InitCommand, StoredCommand, WithStorableDetails
+    Aggregate, Command, Event, InitCommand, StoredCommand, StoredEffect,
+    WithStorableDetails,
 };
 
 
@@ -579,7 +580,7 @@ impl<A: Aggregate> AggregateStore<A> {
                     )?;
                     if let Some(command) = command {
                         archive.commands.push(
-                            ArchivedCommand::from_command(&command)
+                            ArchivedCommand::from_command(command)
                         )
                     }
                 }
@@ -611,58 +612,33 @@ impl<A: Aggregate> AggregateStore<A> {
         id: &MyHandle,
         criteria: CommandHistoryCriteria,
     ) -> Result<CommandHistory, AggregateStoreError> {
-        let mut records = vec![];
-        self.update_history_records(id, &mut records)?;
-        Ok(Self::command_history_for_records(criteria, &records))
-    }
-
-    /// Updates history records for a given aggregate.
-    fn update_history_records(
-        &self,
-        id: &MyHandle,
-        records: &mut Vec<CommandHistoryRecord>,
-    ) -> Result<(), AggregateStoreError> {
-        let mut version = match records.last() {
-            Some(record) => record.version + 1,
-            None => 1,
-        };
-
-        while let Ok(command) = self.get_command(id, version) {
-            records.push(command.into_history_record());
-            version += 1;
-        }
-
-        Ok(())
-    }
-
-    /// Creates the command history from criteria and records.
-    fn command_history_for_records(
-        criteria: CommandHistoryCriteria,
-        records: &[CommandHistoryRecord],
-    ) -> CommandHistory {
-        let offset = criteria.offset;
-
-        let rows = match criteria.rows_limit {
-            Some(limit) => limit,
-            None => records.len(),
-        };
-
-        let mut commands = Vec::with_capacity(rows);
+        let iter = HistoryCommandIter::new(self, id);
+        let mut commands = Vec::new();
         let mut skipped = 0;
         let mut total = 0;
 
-        for record in records.iter() {
+        for record in iter {
+            let record = record?;
             if record.matches(&criteria) {
                 total += 1;
-                if skipped < offset {
+                if skipped < criteria.offset {
                     skipped += 1;
-                } else if total - skipped <= rows {
-                    commands.push(record.clone());
                 }
+                if 
+                    let Some(rows) = criteria.rows_limit
+                    && commands.len() > rows
+                {
+                    break;
+                }
+                commands.push(record);
             }
         }
 
-        CommandHistory { offset, total, commands }
+        Ok(CommandHistory {
+            offset: criteria.offset,
+            total,
+            commands
+        })
     }
 }
 
@@ -727,8 +703,11 @@ impl<A: Aggregate> AggregateStore<A> {
 //------------ AggregateArchive ----------------------------------------------
 
 /// The content of an aggregate archive.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-struct AggregateArchive {
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(
+    bound(deserialize = "A::Event: Event")
+)]
+struct AggregateArchive<A: Aggregate> {
     /// The version of the first command in this archive.
     start: u64,
 
@@ -742,15 +721,18 @@ struct AggregateArchive {
     handle: MyHandle,
 
     /// The commands in the archive.
-    commands: Vec<ArchivedCommand>,
+    commands: Vec<ArchivedCommand<A>>,
 }
 
 
 //------------ ArchivedCommand -----------------------------------------------
 
 /// A single archived command.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-struct ArchivedCommand {
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(
+    bound(deserialize = "A::Event: Event")
+)]
+struct ArchivedCommand<A: Aggregate> {
     /// The actor that created the command.
     pub actor: String,
 
@@ -763,21 +745,161 @@ struct ArchivedCommand {
     /// The raw details of the command as stored.
     pub details: serde_json::Value,
 
+    /// The effect of the command.
+    pub effect: StoredEffect<A::Event, A::InitEvent>,
+
     /// The generic command summary.
     pub summary: CommandSummary,
 }
 
-impl ArchivedCommand {
-    fn from_command<A: Aggregate>(
-        command: &StoredCommand<A>
+impl<A: Aggregate> ArchivedCommand<A> {
+    fn from_command(
+        command: StoredCommand<A>
     ) -> Self {
         Self {
             actor: command.actor().into(),
             time: command.time(),
             version: command.version(),
             details: command.details().to_json_value(),
+            effect: command.effect().clone(),
             summary: command.details().summary(),
         }
+    }
+
+    fn to_record(&self, handle: &MyHandle) -> CommandHistoryRecord {
+        CommandHistoryRecord {
+            actor: self.actor.clone(),
+            timestamp: self.time.timestamp_millis(),
+            handle: handle.clone(),
+            version: self.version,
+            summary: self.summary.clone(),
+            effect: self.effect.clone().into(),
+        }
+    }
+}
+
+
+//------------ HistoryCommandIter ---------------------------------------------
+
+/// An iterator over the commands of an aggregate.
+///
+/// This considers both the archived and un-archived commands.
+struct HistoryCommandIter<'a, A: Aggregate> {
+    /// The aggregate store we are working on.
+    store: &'a AggregateStore<A>,
+
+    /// The handle for the aggregate to collect commands for.
+    handle: &'a MyHandle,
+
+    /// The archive we are currently processing.
+    archive: Option<AggregateArchive<A>>,
+
+    /// The index in `self.archive.commands` to return next.
+    archive_index: usize,
+
+    /// The version to continue with when the archive has been exhausted.
+    next_version: u64,
+}
+
+impl<'a, A: Aggregate> HistoryCommandIter<'a, A> {
+    fn new(
+        store: &'a AggregateStore<A>,
+        handle: &'a MyHandle,
+    ) -> Self {
+        Self {
+            store, handle,
+            archive: None,
+            archive_index: 0,
+            next_version: 0,
+        }
+    }
+
+    fn transposed_next(
+        &mut self
+    ) -> Result<Option<CommandHistoryRecord>, AggregateStoreError> {
+        // Exhaust the current archive.
+        if
+            let Some(archive) = self.archive.as_mut()
+            && let Some(command) = archive.commands.get(self.archive_index)
+        {
+            self.archive_index = self.archive_index.checked_add(
+                1
+            ).ok_or_else(|| {
+                AggregateStoreError::KeyStoreError(
+                    KeyValueError::Other(
+                        "excessively large command archive".into()
+                    )
+                )
+            })?;
+            return Ok(Some(command.to_record(self.handle)))
+        }
+        self.archive = None;
+
+        // Try the next version as a command.
+        let scope = AggregateStore::<A>::scope_for_agg(
+            self.handle
+        );
+        let command_key = AggregateStore::<A>::key_for_command(
+            self.next_version
+        );
+        if let Some(command) = self.store.kv.get::<StoredCommand<A>>(
+            Some(&scope), &command_key
+        )? {
+            self.next_version = self.next_version.checked_add(
+                1
+            ).ok_or_else(|| {
+                AggregateStoreError::KeyStoreError(
+                    KeyValueError::Other(
+                        "excessively large version".into()
+                    )
+                )
+            })?;
+            return Ok(Some(command.into_history_record()))
+        }
+
+        // Try to load the next archive.
+        let archive_key = AggregateStore::<A>::key_for_archive(
+            self.next_version
+        );
+        if let Some(archive) = self.store.kv.get::<AggregateArchive<A>>(
+            Some(&scope), &archive_key
+        )? {
+            let Some(res) = archive.commands.first() else {
+                return Err(AggregateStoreError::KeyStoreError(
+                    KeyValueError::Other(
+                        format!(
+                            "'{}': empty archive", archive_key
+                        )
+                    )
+                ))
+            };
+            let res = res.to_record(self.handle);
+            
+            self.next_version = archive.end.checked_add(1).ok_or_else(|| {
+                AggregateStoreError::KeyStoreError(
+                    KeyValueError::Other(
+                        format!(
+                            "'{}': illegal end version",
+                            archive_key
+                        )
+                    )
+                )
+            })?;
+            self.archive = Some(archive);
+            self.archive_index = 1;
+            return Ok(Some(res))
+        }
+
+        // No more data, we are done.
+        Ok(None)
+    }
+}
+
+impl<'a, A: Aggregate> Iterator for HistoryCommandIter<'a, A> {
+    type Item = Result<CommandHistoryRecord, AggregateStoreError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.transposed_next().transpose()
     }
 }
 
