@@ -126,7 +126,6 @@ impl TrustAnchorSignerManager {
         let store = AggregateStore::create(
             &storage,
             const { Ident::make("signer") },
-            config.use_history_cache,
         ).map_err(SignerClientError::other)?;
         let ta_handle = CaHandle::new("ta".into());
         let signer = config.signer(&storage)?;

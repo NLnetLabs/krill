@@ -66,9 +66,7 @@ pub fn start_krill_daemon(
 
     // Set up the runtime properties manager, so that we can check
     // the version used for the current data in storage
-    let properties_manager = PropertiesManager::create(
-        &storage, config.use_history_cache,
-    )?;
+    let properties_manager = PropertiesManager::create(&storage)?;
 
     // Call upgrade, this will only do actual work if needed.
     let upgrade_report = prepare_upgrade_data_migrations(

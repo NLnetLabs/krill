@@ -55,7 +55,7 @@ impl CasMigration {
             current_kv_store: storage.open(CASERVER_NS)?,
             new_kv_store: storage.open_upgrade(CASERVER_NS)?,
             new_agg_store: AggregateStore::<CertAuth>::create_upgrade_store(
-                storage, CASERVER_NS, false,
+                storage, CASERVER_NS
             )?,
             ca_objects_migration: CaObjectsMigration::create(storage)?,
         }

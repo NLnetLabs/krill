@@ -403,7 +403,6 @@ fn event_sourcing_framework() {
     let manager = AggregateStore::<Person>::create(
         &storage_uri,
         const { Ident::make("person") },
-        false,
     )
     .unwrap();
 
@@ -448,7 +447,6 @@ fn event_sourcing_framework() {
     let manager = AggregateStore::<Person>::create(
         &storage_uri,
         const { Ident::make("person") },
-        false,
     )
     .unwrap();
 
