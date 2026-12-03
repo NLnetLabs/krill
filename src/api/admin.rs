@@ -63,9 +63,9 @@ pub struct PublicationServerUris {
 
 impl PublicationServerUris {
     pub fn verify_uris(&self) -> KrillResult<()> {
-        if !self.rrdp_base_uri.path().ends_with("/") {
+        if !self.rrdp_base_uri.path_is_dir() {
             Err(Error::custom("RRDP base URI does not end with a /"))
-        } else if self.rsync_jail.ends_with("/") {
+        } else if !self.rsync_jail.path_is_dir() {
             Err(Error::custom("rsync base URI does not end with a /"))
         } else {
             Ok(())
@@ -603,6 +603,8 @@ pub struct RepoFileDeleteCriteria {
 mod tests {
     use std::path::PathBuf;
     use std::str::FromStr;
+    use rpki::uri::{Https, Rsync};
+
     use super::*;
 
     #[test]
@@ -632,6 +634,45 @@ mod tests {
         let handle = CaHandle::try_from(&path).unwrap();
         let expected_handle = CaHandle::from_str("abcDEF012/\\-_").unwrap();
         assert_eq!(handle, expected_handle);
+    }
+
+    #[test]
+    fn verify_urs() {
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp/".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_ok());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp/".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/0".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/0".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
     }
 }
 
