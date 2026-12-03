@@ -650,6 +650,24 @@ mod tests {
 
         let uris = PublicationServerUris {
             rrdp_base_uri: Https::from_string(
+                "https://example.org/".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_ok());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
                 "https://example.org/rrdp".to_string()
             ).unwrap(),
             rsync_jail: Rsync::from_string(
