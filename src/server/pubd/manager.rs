@@ -67,6 +67,7 @@ impl RepositoryManager {
         &self, uris: PublicationServerUris, krill: &KrillRuntime,
     ) -> KrillResult<()> {
         info!("Initializing repository");
+        uris.verify_uris()?;
         self.access.init(uris.clone(), krill.signer())?;
         self.content.init(krill.config().repo_dir(), uris)?;
         self.content

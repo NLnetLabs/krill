@@ -61,6 +61,19 @@ pub struct PublicationServerUris {
     pub rsync_jail: uri::Rsync,
 }
 
+impl PublicationServerUris {
+    pub fn verify_uris(&self) -> KrillResult<()> {
+        if !self.rrdp_base_uri.as_str().ends_with("/") {
+            Err(Error::custom("RRDP base URI does not end with a /"))
+        }  
+        else if !self.rsync_jail.as_str().ends_with("/") {
+            Err(Error::custom("rsync base URI does not end with a /"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
 
 //------------ PublisherSummaryInfo ------------------------------------------
 
@@ -591,6 +604,8 @@ pub struct RepoFileDeleteCriteria {
 mod tests {
     use std::path::PathBuf;
     use std::str::FromStr;
+    use rpki::uri::{Https, Rsync};
+
     use super::*;
 
     #[test]
@@ -620,6 +635,63 @@ mod tests {
         let handle = CaHandle::try_from(&path).unwrap();
         let expected_handle = CaHandle::from_str("abcDEF012/\\-_").unwrap();
         assert_eq!(handle, expected_handle);
+    }
+
+    #[test]
+    fn verify_uris() {
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp/".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_ok());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_ok());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp/".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/0".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
+
+        let uris = PublicationServerUris {
+            rrdp_base_uri: Https::from_string(
+                "https://example.org/rrdp".to_string()
+            ).unwrap(),
+            rsync_jail: Rsync::from_string(
+                "rsync://example.org/repo/0".to_string()).unwrap(),
+        };
+        assert!(uris.verify_uris().is_err());
     }
 }
 
