@@ -65,7 +65,8 @@ impl PublicationServerUris {
     pub fn verify_uris(&self) -> KrillResult<()> {
         if !self.rrdp_base_uri.as_str().ends_with("/") {
             Err(Error::custom("RRDP base URI does not end with a /"))
-        } else if !self.rsync_jail.as_str().ends_with("/") {
+        }  
+        else if !self.rsync_jail.as_str().ends_with("/") {
             Err(Error::custom("rsync base URI does not end with a /"))
         } else {
             Ok(())
@@ -637,7 +638,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_urs() {
+    fn verify_uris() {
         let uris = PublicationServerUris {
             rrdp_base_uri: Https::from_string(
                 "https://example.org/rrdp/".to_string()
