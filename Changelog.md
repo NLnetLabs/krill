@@ -16,8 +16,12 @@ Improvements
 
 * TLS keys are now stored with the mode set to 0600 on Unix systems.
   ([#1376])
+* Added a check that the URIs given to the API when initializing the
+  publication server end in a slash. ([#1434])
 
 Bug fixes
+
+* Removed a stray '{}' from the user agent string. ([#1425])
 
 Other changes
 
@@ -28,6 +32,8 @@ Other changes
 [#1376]: https://github.com/NLnetLabs/krill/pull/1376
 [#1378]: https://github.com/NLnetLabs/krill/pull/1378
 [#1383]: https://github.com/NLnetLabs/krill/pull/1383
+[#1425]: https://github.com/NLnetLabs/krill/pull/1425
+[#1434]: https://github.com/NLnetLabs/krill/pull/1434
 [krill-ui 0.10.0]: https://github.com/NLnetLabs/krill-ui/releases/tag/v0.10.0
 
 
