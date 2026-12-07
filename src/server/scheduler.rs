@@ -2,6 +2,7 @@
 //! event that occurred, or planned (e.g. re-publishing).
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::mpsc;
 use std::time::Duration;
 use log::{debug, error, info, warn};
@@ -717,7 +718,7 @@ fn unexpected_key(
 fn archive_ca_commands(
     krill: &SlowKrillRuntime,
     ca_handle: CaHandle,
-    limit: usize,
+    limit: NonZeroUsize,
 ) -> Result<TaskResult, FatalError> {
     if krill.ca_manager().has_ca(&ca_handle).map_err(FatalError)? {
         krill.ca_manager().archive_ca_commands(

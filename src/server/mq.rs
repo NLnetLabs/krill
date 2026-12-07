@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::borrow::Cow;
+use std::num::NonZeroUsize;
 use log::{debug, error, trace, warn};
 use rpki::ca::idexchange::{CaHandle, ParentHandle};
 use rpki::ca::provisioning::{ResourceClassName, RevocationRequest};
@@ -86,7 +87,7 @@ pub enum Task {
 
     ArchiveCaCommands {
         ca_handle: CaHandle,
-        limit: usize,
+        limit: NonZeroUsize,
     },
 
     // The following tasks are deprecated. They may, however, still be in the

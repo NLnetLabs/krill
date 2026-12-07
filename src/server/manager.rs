@@ -3,6 +3,7 @@
 
 use std::{error, fmt};
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::str::FromStr;
 use bytes::Bytes;
@@ -401,7 +402,7 @@ impl KrillManager {
     }
 
     pub async fn cas_archive_all(
-        &self, limit: usize
+        &self, limit: NonZeroUsize
     ) -> Result<(), RunError> {
         self.run(move |runtime| {
             Ok(runtime.ca_manager().schedule_archive_commands_all(

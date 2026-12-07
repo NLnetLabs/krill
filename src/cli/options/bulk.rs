@@ -1,5 +1,6 @@
 //! Commands triggering events for all CAs.
 
+use std::num::NonZeroUsize;
 use crate::api;
 use crate::cli::client::KrillClient;
 use crate::cli::report::Report;
@@ -84,7 +85,7 @@ impl SyncRepo {
 pub struct Archive {
     /// The maximum number of commands per archive file.
     #[arg(long, short)]
-    pub limit: usize,
+    pub limit: NonZeroUsize,
 }
 
 impl Archive {

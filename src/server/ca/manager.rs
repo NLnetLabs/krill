@@ -1,6 +1,7 @@
 //! A manager for all CAs.
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::str::FromStr;
 use std::sync::Arc;
 use bytes::Bytes;
@@ -741,7 +742,7 @@ impl CaManager {
 impl CaManager {
     /// Schedule all CAs to have their commands archived.
     pub fn schedule_archive_commands_all(
-        &self, limit: usize, krill: &KrillRuntime
+        &self, limit: NonZeroUsize, krill: &KrillRuntime
     ) -> KrillResult<()> {
         for ca_handle in self.ca_handles()? {
             krill.tasks().schedule(
@@ -756,7 +757,7 @@ impl CaManager {
     pub fn archive_ca_commands(
         &self,
         handle: CaHandle,
-        limit: usize,
+        limit: NonZeroUsize,
     ) -> KrillResult<()> {
         Ok(self.ca_store.archive_commands(&handle, limit)?)
     }

@@ -3,6 +3,7 @@
 use std::{fmt, ops, str};
 use std::collections::hash_map;
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::str::FromStr;
 use std::sync::Arc;
 use base64::engine::general_purpose::STANDARD as BASE64_ENGINE;
@@ -2173,7 +2174,7 @@ impl fmt::Display for RtaPrepResponse {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ArchiveCaCommands {
     /// The maximum number of commands per archive.
-    pub limit: usize,
+    pub limit: NonZeroUsize,
 }
 
 

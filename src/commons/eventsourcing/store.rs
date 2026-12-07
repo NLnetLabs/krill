@@ -5,6 +5,7 @@
 use std::{error, fmt};
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 use log::{error, trace, warn};
@@ -532,7 +533,7 @@ impl<'a, A: Aggregate<Context<'a> = ()>> AggregateStore<A> {
 impl<A: Aggregate> AggregateStore<A> {
     /// Archives the commands for this aggregate.
     pub fn archive_commands(
-        &self, handle: &MyHandle, limit: usize,
+        &self, handle: &MyHandle, limit: NonZeroUsize,
     ) -> Result<(), AggregateStoreError> {
         let scope = Self::scope_for_agg(handle);
         self.kv.execute(Some(&scope), |kv| {
@@ -564,7 +565,7 @@ impl<A: Aggregate> AggregateStore<A> {
             }
             commands.sort_by_key(|cmd| cmd.1);
 
-            for chunk in commands.chunks(limit) {
+            for chunk in commands.chunks(limit.into()) {
                 // Create the archive and add all the commands.
                 let mut archive = AggregateArchive {
                     start: chunk.first().map(|item| item.1).unwrap_or(0),
