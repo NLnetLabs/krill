@@ -4,84 +4,104 @@
 
 use std::{fmt, str};
 use std::str::FromStr;
+use rpki::ca::idexchange::MyHandle;
 use serde::{Deserialize, Serialize};
 
 
-//------------ Permission ----------------------------------------------------
+//------------ Permission Types ----------------------------------------------
 
 macro_rules! define_permission {
-    ( $( ($variant:ident, $text:expr), )* ) => {
-        /// The set of available permissions.
-        ///
-        /// Each API request requires for the actor to have exactly one of these
-        /// permissions.
-        #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-        #[repr(u32)]
-        pub enum Permission {
-            $(
-                #[serde(rename = $text)]
-                $variant,
-            )*
-        }
-
-        impl Permission {
-            pub fn iter() -> impl Iterator<Item = Self> {
-                ALL_PERMISSIONS.iter().copied()
+    (
+        $(
+            $(#[$type_attr:meta])*
+            $type:ident {
+                $(
+                    $(#[$variant_attr:meta])*
+                    ($variant:ident, $text:expr),
+                )*
             }
-        }
+        )*
+    ) => {
+        $(
+            $(#[$type_attr])*
+            #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+            #[repr(u32)]
+            pub enum $type {
+                $(
+                    $(#[$variant_attr])*
+                    #[serde(rename = $text)]
+                    $variant,
+                )*
+            }
 
-        impl str::FromStr for Permission {
-            type Err = &'static str;
+            impl $type {
+                const ALL: &'static[Self] = &[
+                    $( Self::$variant, )*
+                ];
 
-            fn from_str(s: &str) -> Result<Self, Self::Err> {
-                match s {
-                    $( $text => Ok(Self::$variant), )*
-                    _ => Err("unknown permission")
+                pub fn iter() -> impl Iterator<Item = Self> {
+                    Self::ALL.iter().copied()
                 }
             }
-        }
 
-        impl fmt::Display for Permission {
-            fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str(
-                    match *self {
-                        $(
-                            Self::$variant => ($text),
-                        )*
+            impl str::FromStr for $type {
+                type Err = &'static str;
+
+                fn from_str(s: &str) -> Result<Self, Self::Err> {
+                    match s {
+                        $( $text => Ok(Self::$variant), )*
+                        _ => Err("unknown permission")
                     }
-                )
+                }
             }
-        }
 
-        const ALL_PERMISSIONS: &'static[Permission] = &[
-            $( Permission::$variant, )*
-        ];
+            impl fmt::Display for $type {
+                fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                    f.write_str(
+                        match *self {
+                            $(
+                                Self::$variant => ($text),
+                            )*
+                        }
+                    )
+                }
+            }
+        )*
     }
 }
 
 define_permission! {
-    (Login, "login"),
-    (PubAdmin, "pub-admin"),
-    (PubList, "pub-list"),
-    (PubRead, "pub-read"),
-    (PubCreate, "pub-create"),
-    (PubDelete, "pub-delete"),
-    (CaList, "ca-list"),
-    (CaRead, "ca-read"),
-    (CaCreate, "ca-create"),
-    (CaUpdate, "ca-update"),
-    (CaAdmin, "ca-admin"),
-    (CaDelete, "ca-delete"),
-    (RoutesRead, "routes-read"),
-    (RoutesUpdate, "routes-update"),
-    (RoutesAnalysis, "routes-analysis"),
-    (AspasRead, "aspas-read"),
-    (AspasUpdate, "aspas-update"),
-    (BgpsecRead, "bgpsec-read"),
-    (BgpsecUpdate, "bgpsec-update"),
-    (RtaList, "rta-list"),
-    (RtaRead, "rta-read"),
-    (RtaUpdate, "rta-update"),
+    BasicPermission {
+        (Login, "login"),
+    }
+
+    AdminPermission {
+        (PubAdmin, "pub-admin"),
+        (PubList, "pub-list"),
+        (PubRead, "pub-read"),
+        (PubCreate, "pub-create"),
+        (PubDelete, "pub-delete"),
+        (CaList, "ca-list"),
+        (CaCreate, "ca-create"),
+        (CaAdmin, "ca-admin"),
+        (CaDelete, "ca-delete"),
+        (TaAdmin, "ta-admin"),
+    }
+
+    CaPermission {
+        (CaRead, "ca-read"),
+        (CaUpdate, "ca-update"),
+        (RoutesRead, "routes-read"),
+        (RoutesUpdate, "routes-update"),
+        (RoutesAnalysis, "routes-analysis"),
+        (AspasRead, "aspas-read"),
+        (AspasUpdate, "aspas-update"),
+        (BgpsecRead, "bgpsec-read"),
+        (BgpsecUpdate, "bgpsec-update"),
+        (RtaList, "rta-list"),
+        (RtaRead, "rta-read"),
+        (RtaUpdate, "rta-update"),
+    }
 }
 
 
@@ -95,32 +115,26 @@ define_permission! {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(try_from = "String")]
 pub enum ConfPermission {
-    Single(Permission),
+    Basic(BasicPermission),
+    Admin(AdminPermission),
+    Ca(CaPermission),
     Any,
     Read,
     Update,
-}
-
-impl ConfPermission {
-    fn add(self, set: PermissionSet) -> PermissionSet {
-        let self_set = match self {
-            Self::Single(perm) => {
-                return set.add(perm)
-            }
-            Self::Any => PermissionSet::ANY,
-            Self::Read => PermissionSet::CONF_READ,
-            Self::Update => PermissionSet::CONF_UPDATE,
-        };
-        set.add_set(self_set)
-    }
 }
 
 impl TryFrom<String> for ConfPermission {
     type Error = String;
 
     fn try_from(src: String) -> Result<Self, Self::Error> {
-        if let Ok(res) = Permission::from_str(&src) {
-            return Ok(Self::Single(res))
+        if let Ok(res) = BasicPermission::from_str(&src) {
+            return Ok(Self::Basic(res))
+        }
+        if let Ok(res) = AdminPermission::from_str(&src) {
+            return Ok(Self::Admin(res))
+        }
+        if let Ok(res) = CaPermission::from_str(&src) {
+            return Ok(Self::Ca(res))
         }
 
         match src.as_str() {
@@ -133,41 +147,39 @@ impl TryFrom<String> for ConfPermission {
 }
 
 
-//------------ PermissionSet -------------------------------------------------
+//------------ BasicPermissionSet -------------------------------------------
 
 /// A set of permissions.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
-#[serde(from = "Vec<ConfPermission>")]
-pub struct PermissionSet(u32);
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BasicPermissionSet(u32);
 
-impl PermissionSet {
-
-    const fn mask(permission: Permission) -> u32 {
+impl BasicPermissionSet {
+    const fn mask(permission: BasicPermission) -> u32 {
         1u32 << (permission as u32)
     }
 
-    pub const fn add(self, permission: Permission) -> Self {
+    pub const fn add(self, permission: BasicPermission) -> Self {
         Self(self.0 | Self::mask(permission))
     }
 
-    pub const fn add_set(self, other: PermissionSet) -> Self {
+    pub const fn add_set(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
-    pub const fn remove(self, permission: Permission) -> Self {
+    pub const fn remove(self, permission: BasicPermission) -> Self {
         Self(self.0 & !Self::mask(permission))
     }
 
-    pub fn has(self, permission: Permission) -> bool {
+    pub fn has(self, permission: BasicPermission) -> bool {
         self.0 & Self::mask(permission) != 0
     }
 
-    pub fn iter(self) -> impl Iterator<Item = Permission> {
-        Permission::iter().filter(move |perm| self.has(*perm))
+    pub fn iter(self) -> impl Iterator<Item = BasicPermission> {
+        BasicPermission::iter().filter(move |perm| self.has(*perm))
     }
 
-    const fn from_permissions(mut slice: &[Permission]) -> Self {
-        let mut res = PermissionSet(0);
+    const fn from_permissions(mut slice: &[BasicPermission]) -> Self {
+        let mut res = Self(0);
         while let Some((head, tail)) = slice.split_first() {
             res = res.add(*head);
             slice = tail;
@@ -176,32 +188,181 @@ impl PermissionSet {
     }
 }
 
-impl From<Vec<ConfPermission>> for PermissionSet {
-    fn from(src: Vec<ConfPermission>) -> Self {
+
+//------------ AdminPermissionSet -------------------------------------------
+
+/// A set of permissions.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AdminPermissionSet(u32);
+
+impl AdminPermissionSet {
+    const fn mask(permission: AdminPermission) -> u32 {
+        1u32 << (permission as u32)
+    }
+
+    pub const fn add(self, permission: AdminPermission) -> Self {
+        Self(self.0 | Self::mask(permission))
+    }
+
+    pub const fn add_set(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn remove(self, permission: AdminPermission) -> Self {
+        Self(self.0 & !Self::mask(permission))
+    }
+
+    pub fn has(self, permission: AdminPermission) -> bool {
+        self.0 & Self::mask(permission) != 0
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = AdminPermission> {
+        AdminPermission::iter().filter(move |perm| self.has(*perm))
+    }
+
+    const fn from_permissions(mut slice: &[AdminPermission]) -> Self {
         let mut res = Self(0);
-        for item in src {
-            res = item.add(res)
+        while let Some((head, tail)) = slice.split_first() {
+            res = res.add(*head);
+            slice = tail;
         }
         res
     }
 }
 
 
-mod policy {
-    use super::PermissionSet;
-    use super::Permission::*;
+//------------ CaPermissionSet -----------------------------------------------
 
-    impl PermissionSet {
+/// A set of permissions.
+#[derive(Clone, Copy, Debug, Default,Eq, PartialEq)]
+pub struct CaPermissionSet(u32);
+
+impl CaPermissionSet {
+
+    const fn mask(permission: CaPermission) -> u32 {
+        1u32 << (permission as u32)
+    }
+
+    pub const fn add(self, permission: CaPermission) -> Self {
+        Self(self.0 | Self::mask(permission))
+    }
+
+    pub const fn add_set(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn remove(self, permission: CaPermission) -> Self {
+        Self(self.0 & !Self::mask(permission))
+    }
+
+    pub fn has(self, permission: CaPermission) -> bool {
+        self.0 & Self::mask(permission) != 0
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = CaPermission> {
+        CaPermission::iter().filter(move |perm| self.has(*perm))
+    }
+
+    const fn from_permissions(mut slice: &[CaPermission]) -> Self {
+        let mut res = Self(0);
+        while let Some((head, tail)) = slice.split_first() {
+            res = res.add(*head);
+            slice = tail;
+        }
+        res
+    }
+}
+
+
+//------------ Permission ----------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub enum Permission<'a> {
+    Basic(BasicPermission),
+    Admin(AdminPermission),
+    Ca(CaPermission, &'a MyHandle),
+}
+
+impl<'a> From<BasicPermission> for Permission<'a> {
+    fn from(src: BasicPermission) -> Self {
+        Self::Basic(src)
+    }
+}
+
+impl<'a> From<AdminPermission> for Permission<'a> {
+    fn from(src: AdminPermission) -> Self {
+        Self::Admin(src)
+    }
+}
+
+
+//------------ policy --------------------------------------------------------
+
+mod policy {
+    use super::BasicPermissionSet;
+    use super::BasicPermission::*;
+    use super::AdminPermissionSet;
+    use super::AdminPermission::*;
+    use super::CaPermissionSet;
+    use super::CaPermission::*;
+
+    impl BasicPermissionSet {
         pub const ANY: Self = Self(u32::MAX);
 
         pub const NONE: Self = Self(0);
 
         pub const READONLY: Self = Self::from_permissions(&[
             Login,
+        ]);
+
+        pub const READWRITE: Self = Self::from_permissions(&[
+            Login,
+        ]);
+
+        pub const TESTBED: Self = Self::NONE;
+
+        pub const CONF_READ: Self = Self::ANY;
+        pub const CONF_UPDATE: Self = Self::ANY;
+    }
+
+    impl AdminPermissionSet {
+        pub const ANY: Self = Self(u32::MAX);
+
+        pub const NONE: Self = Self(0);
+
+        pub const READONLY: Self = Self::from_permissions(&[
             CaList,
-            CaRead,
             PubList,
             PubRead,
+        ]);
+
+        pub const READWRITE: Self = Self::from_permissions(&[
+            CaList,
+            CaCreate,
+            PubList,
+            PubRead,
+            PubCreate,
+            PubDelete,
+        ]);
+
+        pub const TESTBED: Self = Self::from_permissions(&[
+            PubRead,
+            PubCreate,
+            PubDelete,
+            PubAdmin
+        ]);
+
+        pub const CONF_READ: Self = Self::NONE;
+        pub const CONF_UPDATE: Self = Self::NONE;
+    }
+
+    impl CaPermissionSet {
+        pub const ANY: Self = Self(u32::MAX);
+
+        pub const NONE: Self = Self(0);
+
+        pub const READONLY: Self = Self::from_permissions(&[
+            CaRead,
             RoutesRead,
             RoutesAnalysis,
             AspasRead,
@@ -211,15 +372,8 @@ mod policy {
         ]);
 
         pub const READWRITE: Self = Self::from_permissions(&[
-            Login,
-            CaList,
             CaRead,
-            CaCreate,
             CaUpdate,
-            PubList,
-            PubRead,
-            PubCreate,
-            PubDelete,
             RoutesRead,
             RoutesAnalysis,
             RoutesUpdate,
@@ -235,10 +389,6 @@ mod policy {
         pub const TESTBED: Self = Self::from_permissions(&[
             CaRead,
             CaUpdate,
-            PubRead,
-            PubCreate,
-            PubDelete,
-            PubAdmin
         ]);
 
         pub const CONF_READ: Self = Self::from_permissions(&[

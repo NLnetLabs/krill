@@ -1,6 +1,6 @@
 //! `/api`
 
-use super::super::auth::Permission;
+use super::super::auth::BasicPermission;
 use super::super::request::{PathIter, Request};
 use super::super::response::HttpResponse;
 use super::error::DispatchError;
@@ -23,7 +23,7 @@ async fn api_v1(
     match path.next() {
         Some("authorized") => authorized(request, path),
         other => {
-            request.check_permission(Permission::Login, None)?;
+            request.check_permission(BasicPermission::Login)?;
             match other {
                 Some("bulk") => super::bulk::dispatch(request, path).await,
                 Some("cas") => super::cas::dispatch(request, path).await,
@@ -40,7 +40,7 @@ fn authorized(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    request.check_permission(Permission::Login, None).map_err(|err| {
+    request.check_permission(BasicPermission::Login).map_err(|err| {
         err.with_benign(true)
     })?;
     Ok(HttpResponse::ok())

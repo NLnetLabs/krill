@@ -2,8 +2,7 @@
 
 use crate::api::ca::AllCertAuthIssues;
 use crate::api::import::Structure;
-use crate::commons::Error;
-use super::super::auth::Permission;
+use super::super::auth::{AdminPermission, CaPermission};
 use super::super::request::{PathIter, Request};
 use super::super::response::HttpResponse;
 use super::error::DispatchError;
@@ -40,17 +39,8 @@ async fn cas_import(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, auth) = request.proceed_permitted(Permission::CaAdmin, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::CaAdmin)?;
     let (server, structure) = request.read_json::<Structure>().await?;
-    for ca in &structure.cas {
-        // Make sure we have permission for each and every CA
-        auth.check_permission(
-            Permission::CaAdmin, 
-            Some(&ca.handle)
-        ).map_err(|err| {
-            HttpResponse::response_from_error(Error::from(err))
-        })?;
-    }
     server.krill().cas_import(structure).await?;
     Ok(HttpResponse::ok())
 }
@@ -66,7 +56,7 @@ async fn cas_issues(
 
     let mut all_issues = AllCertAuthIssues::default();
     for ca in server.krill().ca_handles().await? {
-        if auth.has_permission(Permission::CaRead, Some(&ca)) {
+        if auth.has_ca_permission(CaPermission::CaRead, &ca) {
             let issues = server.krill().ca_issues(ca.clone()).await?;
             if !issues.is_empty() {
                 all_issues.cas.insert(ca, issues);
@@ -94,7 +84,7 @@ async fn cas_sync_parent(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(Permission::CaAdmin, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::CaAdmin)?;
     let server = request.empty()?;
     server.krill().cas_refresh_all().await?;
     Ok(HttpResponse::ok())
@@ -106,7 +96,7 @@ async fn cas_sync_repo(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(Permission::CaAdmin, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::CaAdmin)?;
     let server = request.empty()?;
     server.krill().cas_repo_sync_all().await?;
     Ok(HttpResponse::ok())
@@ -118,7 +108,7 @@ async fn cas_publish(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(Permission::CaAdmin, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::CaAdmin)?;
     let server = request.empty()?;
     server.krill().republish_all(false).await?;
     Ok(HttpResponse::ok())
@@ -130,7 +120,7 @@ async fn cas_force_publish(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(Permission::CaAdmin, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::CaAdmin)?;
     let server = request.empty()?;
     server.krill().republish_all(true).await?;
     Ok(HttpResponse::ok())
@@ -142,7 +132,7 @@ async fn cas_suspend(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(Permission::CaAdmin, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::CaAdmin)?;
     let server = request.empty()?;
     server.krill().cas_schedule_suspend_all().await?;
     Ok(HttpResponse::ok())

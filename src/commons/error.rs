@@ -7,7 +7,7 @@ use hyper::StatusCode;
 use rpki::{
     ca::{
         idexchange::{
-            CaHandle, ChildHandle, MyHandle, ParentHandle, PublisherHandle
+            CaHandle, ChildHandle, ParentHandle, PublisherHandle
         },
         provisioning,
         provisioning::ResourceClassName,
@@ -134,19 +134,24 @@ pub enum ApiAuthError {
 
 impl ApiAuthError {
     pub fn insufficient_rights(
-        actor: &Actor, perm: Permission, resource: Option<&MyHandle>
+        actor: &Actor, perm: Permission
     ) -> Self {
         Self::ApiInsufficientRights(
-            match resource {
-                Some(res) => {
-                    format!(
-                        "User '{actor}' does not have permission '{perm}' \
-                         on resource '{res}'",
-                    )
-                },
-                None => {
+            match perm {
+                Permission::Basic(perm) => {
                     format!(
                         "User '{actor}' does not have permission '{perm}'",
+                    )
+                }
+                Permission::Admin(perm) => {
+                    format!(
+                        "User '{actor}' does not have permission '{perm}'",
+                    )
+                }
+                Permission::Ca(perm, handle) => {
+                    format!(
+                        "User '{actor}' does not have permission '{perm}' \
+                         on CA '{handle}'",
                     )
                 }
             }

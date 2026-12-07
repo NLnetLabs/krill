@@ -80,7 +80,7 @@ use crate::{
                 },
             },
             session::*,
-            AuthInfo, LoggedInUser, Permission, RoleMap,
+            AuthInfo, LoggedInUser, BasicPermission, RoleMap,
         },
         http::util::url_encode,
     },
@@ -1678,7 +1678,7 @@ impl AuthProvider {
                 })?;
 
                 // Step 4 1/2: Check that the user is allowed to log in.
-                if !role.is_allowed(Permission::Login, None) {
+                if !role.is_allowed(BasicPermission::Login.into()) {
                     let reason = format!(
                         "Login denied for user '{id}': \
                          User is not permitted to 'login'",

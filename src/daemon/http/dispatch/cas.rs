@@ -14,7 +14,7 @@ use crate::api::import::ImportChild;
 use crate::api::history::CommandHistoryCriteria;
 use crate::api::roa::RoaConfigurationUpdates;
 use crate::commons::error::Error;
-use super::super::auth::Permission;
+use super::super::auth::{AdminPermission, CaPermission};
 use super::super::request::{PathIter, Request};
 use super::super::response::HttpResponse;
 use super::error::DispatchError;
@@ -53,8 +53,8 @@ async fn index_get(
             cas: {
                 server.krill().ca_handles().await?.into_iter().filter_map(
                     |handle| {
-                        auth.has_permission(
-                            Permission::CaRead, Some(&handle)
+                        auth.has_ca_permission(
+                            CaPermission::CaRead, &handle
                         ).then_some(CertAuthSummary { handle })
                     }
                 ).collect()
@@ -67,7 +67,7 @@ async fn index_post(
     request: Request<'_>,
 ) -> Result<HttpResponse, DispatchError> {
     let (request, _) = request.proceed_permitted(
-        Permission::CaCreate, None
+        AdminPermission::CaCreate
     )?;
     let (server, init) = request.read_json().await?;
     server.krill().ca_init(init).await?;
@@ -82,7 +82,7 @@ pub async fn ca(
     mut path: PathIter<'_>,
     ca: CaHandle,
 ) -> Result<HttpResponse, DispatchError> {
-    request.check_permission(Permission::CaRead, Some(&ca))?;
+    request.check_ca_permission(CaPermission::CaRead, &ca)?;
 
     match path.next() {
         None => ca_index(request, ca).await,
@@ -108,8 +108,8 @@ async fn ca_index(
 ) -> Result<HttpResponse, DispatchError> {
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::CaRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::CaRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -118,7 +118,7 @@ async fn ca_index(
         }
         Method::DELETE => {
             let (request, auth) = request.proceed_permitted(
-                Permission::CaDelete, Some(&ca)
+                AdminPermission::CaDelete
             )?;
             let server = request.empty()?;
             server.krill().ca_delete(ca, auth.into_actor()).await?;
@@ -149,8 +149,8 @@ async fn aspas_index(
 ) -> Result<HttpResponse, DispatchError> {
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::AspasRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::AspasRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -158,8 +158,8 @@ async fn aspas_index(
             ))
         }
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::AspasUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::AspasUpdate, &ca
             )?;
             let (server, updates) = request.read_json().await?;
             server.krill().ca_aspas_definitions_update(
@@ -180,8 +180,8 @@ async fn aspas_as(
     path.check_exhausted()?;
     match *request.method() {
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::AspasUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::AspasUpdate, &ca
             )?;
             let (server, update) = request.read_json().await?;
             server.krill().ca_aspas_update_aspa(
@@ -190,8 +190,8 @@ async fn aspas_as(
             Ok(HttpResponse::ok())
         }
         Method::DELETE => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::AspasUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::AspasUpdate, &ca
             )?;
             let server = request.empty()?;
             server.krill().ca_aspas_definitions_update(
@@ -219,8 +219,8 @@ async fn bgpsec(
     path.check_exhausted()?;
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::BgpsecRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::BgpsecRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -228,8 +228,8 @@ async fn bgpsec(
             ))
         }
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::BgpsecUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::BgpsecUpdate, &ca
             )?;
             let (server, updates) = request.read_json().await?;
             server.krill().ca_bgpsec_definitions_update(
@@ -260,8 +260,8 @@ async fn children_index(
     ca: CaHandle,
 ) -> Result<HttpResponse, DispatchError> {
     request.check_post()?;
-    let (request, auth) = request.proceed_permitted(
-        Permission::CaUpdate, Some(&ca)
+    let (request, auth) = request.proceed_permitted_ca(
+        CaPermission::CaUpdate, &ca
     )?;
     let (server, child_req) = request.read_json().await?;
     Ok(HttpResponse::json(
@@ -302,8 +302,8 @@ async fn children_child_index(
 ) -> Result<HttpResponse, DispatchError> {
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::CaRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::CaRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -311,8 +311,8 @@ async fn children_child_index(
             ))
         }
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::CaUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::CaUpdate, &ca
             )?;
             let (server, child_req) = request.read_json().await?;
             server.krill().ca_child_update(
@@ -321,8 +321,8 @@ async fn children_child_index(
             Ok(HttpResponse::ok())
         }
         Method::DELETE => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::CaUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::CaUpdate, &ca
             )?;
             let server = request.empty()?;
             server.krill().ca_child_remove(
@@ -342,8 +342,8 @@ async fn children_child_contact(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -359,8 +359,8 @@ async fn children_child_contact_xml(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     let res = server.krill().ca_parent_response(ca, child).await?;
@@ -375,8 +375,8 @@ async fn children_child_export(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -393,7 +393,7 @@ async fn children_child_import(
     path.check_exhausted()?;
     request.check_post()?;
     let (request, auth) = request.proceed_permitted(
-        Permission::CaAdmin, Some(&ca)
+        AdminPermission::CaAdmin
     )?;
     let (server, import) = request.read_json::<ImportChild>().await?;
     if import.name != child {
@@ -434,8 +434,8 @@ async fn history_commands(
     let before = path.parse_opt_next()?;
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
 
@@ -458,8 +458,8 @@ async fn history_details(
     let version = path.parse_next()?;
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
 
@@ -503,8 +503,8 @@ async fn id_index(
     ca: CaHandle,
 ) -> Result<HttpResponse, DispatchError> {
     request.check_post()?;
-    let (request, auth) = request.proceed_permitted(
-        Permission::CaUpdate, Some(&ca)
+    let (request, auth) = request.proceed_permitted_ca(
+        CaPermission::CaUpdate, &ca
     )?;
     let server = request.empty()?;
     server.krill().ca_update_id(ca, auth.into_actor()).await?;
@@ -518,8 +518,8 @@ async fn id_child_request_json(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -534,8 +534,8 @@ async fn id_child_request_xml(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::xml(
@@ -550,8 +550,8 @@ async fn id_publisher_request_json(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -566,8 +566,8 @@ async fn id_publisher_request_xml(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::xml(
@@ -585,8 +585,8 @@ async fn issues(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -616,8 +616,8 @@ async fn keys_roll_init(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, auth) = request.proceed_permitted(
-        Permission::CaUpdate, Some(&ca)
+    let (request, auth) = request.proceed_permitted_ca(
+        CaPermission::CaUpdate, &ca
     )?;
     let server = request.empty()?;
     server.krill().ca_keyroll_init(ca, auth.into_actor()).await?;
@@ -631,8 +631,8 @@ async fn keys_roll_activate(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, auth) = request.proceed_permitted(
-        Permission::CaUpdate, Some(&ca)
+    let (request, auth) = request.proceed_permitted_ca(
+        CaPermission::CaUpdate, &ca
     )?;
     let server = request.empty()?;
     server.krill().ca_keyroll_activate(ca, auth.into_actor()).await?;
@@ -659,8 +659,8 @@ async fn parents_index(
 ) -> Result<HttpResponse, DispatchError> {
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::CaRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::CaRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -668,8 +668,8 @@ async fn parents_index(
             ))
         }
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::CaUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::CaUpdate, &ca
             )?;
             let (server, bytes) = request.read_bytes().await?;
             let parent_req = extract_parent_ca_req(&ca, bytes, None)?;
@@ -691,8 +691,8 @@ async fn parents_parent(
     path.check_exhausted()?;
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::CaRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::CaRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -700,8 +700,8 @@ async fn parents_parent(
             ))
         }
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::CaUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::CaUpdate, &ca
             )?;
             let (server, bytes) = request.read_bytes().await?;
             let parent_req = extract_parent_ca_req(
@@ -713,8 +713,8 @@ async fn parents_parent(
             Ok(HttpResponse::ok())
         }
         Method::DELETE => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::CaUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::CaUpdate, &ca
             )?;
             let server = request.empty()?;
             server.krill().ca_parent_remove(
@@ -788,8 +788,8 @@ async fn repo_index(
 ) -> Result<HttpResponse, DispatchError> {
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::CaRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::CaRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -797,8 +797,8 @@ async fn repo_index(
             ))
         }
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::CaUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::CaUpdate, &ca
             )?;
             let (server, update) = request.read_bytes().await?;
             let update = extract_repository_contact(&ca, update)?;
@@ -844,8 +844,8 @@ async fn repo_status(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -875,8 +875,8 @@ async fn routes_index(
 ) -> Result<HttpResponse, DispatchError> {
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::RoutesRead, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::RoutesRead, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -884,8 +884,8 @@ async fn routes_index(
             ))
         }
         Method::POST => {
-            let (request, auth) = request.proceed_permitted(
-                Permission::RoutesUpdate, Some(&ca)
+            let (request, auth) = request.proceed_permitted_ca(
+                CaPermission::RoutesUpdate, &ca
             )?;
             let (server, updates) = request.read_json().await?;
             server.krill().ca_routes_update(
@@ -904,8 +904,8 @@ async fn routes_try(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, auth) = request.proceed_permitted(
-        Permission::RoutesUpdate, Some(&ca)
+    let (request, auth) = request.proceed_permitted_ca(
+        CaPermission::RoutesUpdate, &ca
     )?;
     let (server, mut updates)
         = request.read_json::<RoaConfigurationUpdates>().await?;
@@ -952,8 +952,8 @@ async fn routes_analysis_full(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::RoutesAnalysis, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::RoutesAnalysis, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -968,8 +968,8 @@ async fn routes_analysis_dryrun(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::RoutesAnalysis, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::RoutesAnalysis, &ca
     )?;
     let (server, updates) = request.read_json().await?;
     Ok(HttpResponse::json(
@@ -985,8 +985,8 @@ async fn routes_analysis_suggest(
     path.check_exhausted()?;
     match *request.method() {
         Method::GET => {
-            let (request, _) = request.proceed_permitted(
-                Permission::RoutesAnalysis, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::RoutesAnalysis, &ca
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -994,8 +994,8 @@ async fn routes_analysis_suggest(
             ))
         }
         Method::POST => {
-            let (request, _) = request.proceed_permitted(
-                Permission::RoutesAnalysis, Some(&ca)
+            let (request, _) = request.proceed_permitted_ca(
+                CaPermission::RoutesAnalysis, &ca
             )?;
             let (server, resources) = request.read_json().await?;
             Ok(HttpResponse::json(
@@ -1042,8 +1042,8 @@ async fn stats_children_connections(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaRead, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaRead, &ca
     )?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
@@ -1073,8 +1073,8 @@ async fn sync_parents(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaUpdate, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaUpdate, &ca
     )?;
     let server = request.empty()?;
     server.krill().cas_refresh_single(ca).await?;
@@ -1088,8 +1088,8 @@ async fn sync_repo(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::CaUpdate, Some(&ca)
+    let (request, _) = request.proceed_permitted_ca(
+        CaPermission::CaUpdate, &ca
     )?;
     let server = request.empty()?;
     server.krill().ca_sync_repo(ca).await?;

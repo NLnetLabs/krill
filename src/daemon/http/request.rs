@@ -18,7 +18,7 @@ use crate::api::status::ErrorResponse;
 use crate::commons::error::Error;
 use crate::config::Config;
 use crate::constants::HTTP_USER_AGENT_TRUNCATE;
-use super::auth::{AuthInfo, Permission};
+use super::auth::{AuthInfo, Permission, CaPermission};
 use super::response::HttpResponse;
 use super::server::HttpServer;
 
@@ -135,12 +135,21 @@ impl<'a> Request<'a> {
     /// Checks for permissions.
     ///
     /// Returns an appropriate error response if the permissions are not met.
-    pub fn check_permission(
-        &self, permission: Permission, resource: Option<&MyHandle>
+    pub fn check_permission<'p>(
+        &self, permission: impl Into<Permission<'p>>,
     ) -> Result<(), HttpResponse> {
-        self.auth.check_permission(permission, resource).map_err(|err| {
+        self.auth.check_permission(permission.into()).map_err(|err| {
             HttpResponse::response_from_error(Error::from(err))
         })
+    }
+
+    /// Checks for CA permissions.
+    ///
+    /// Returns an appropriate error response if the permissions are not met.
+    pub fn check_ca_permission(
+        &self, permission: CaPermission, handle: &MyHandle,
+    ) -> Result<(), HttpResponse> {
+        self.check_permission(Permission::Ca(permission, handle))
     }
 
     /// Checks the permissions and progresses to the next processing stage.
@@ -150,12 +159,11 @@ impl<'a> Request<'a> {
     /// allow further processing.
     ///
     /// Otherwise returns an appropriate error response.
-    pub fn proceed_permitted(
-        self, 
-        permission: Permission,
-        resource: Option<&MyHandle>,
+    pub fn proceed_permitted<'p>(
+        self,
+        permission: impl Into<Permission<'p>>,
     ) -> Result<(AuthedRequest<'a>, AuthInfo), HttpResponse> {
-        self.check_permission(permission, resource)?;
+        self.check_permission(permission)?;
         Ok((
             AuthedRequest {
                 request: self.request,
@@ -164,6 +172,20 @@ impl<'a> Request<'a> {
             },
             self.auth
         ))
+    }
+
+    /// Checks the permissions and progresses to the next processing stage.
+    ///
+    /// If the authentication information for the request has the given
+    /// permissions, returns an [`AuthedRequest`] and an [`Actor`] which
+    /// allow further processing.
+    ///
+    /// Otherwise returns an appropriate error response.
+    pub fn proceed_permitted_ca(
+        self,
+        permission: CaPermission, handle: &MyHandle,
+    ) -> Result<(AuthedRequest<'a>, AuthInfo), HttpResponse> {
+        self.proceed_permitted(Permission::Ca(permission, handle))
     }
 
     /// Permits the request to the next processing stage.
