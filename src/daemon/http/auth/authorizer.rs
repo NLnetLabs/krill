@@ -15,7 +15,7 @@ use crate::config::{AuthType, Config};
 use crate::daemon::http::auth::providers::unix_user;
 use crate::daemon::http::request::HyperRequest;
 use crate::daemon::http::response::HttpResponse;
-use super::{Permission, Role};
+use super::{CaPermission, Permission, Role};
 use super::providers::admin_token;
 #[cfg(feature = "multi-user")]
 use super::providers::{config_file, openid_connect};
@@ -453,9 +453,17 @@ impl AuthInfo {
     pub fn has_permission(
         &self, 
         permission: Permission,
-        resource: Option<&MyHandle>
     ) -> bool {
-        self.check_permission(permission, resource).is_ok()
+        self.check_permission(permission).is_ok()
+    }
+
+    /// Returns for permissions.
+    pub fn has_ca_permission(
+        &self, 
+        permission: CaPermission,
+        resource: &MyHandle
+    ) -> bool {
+        self.has_permission(Permission::Ca(permission, resource))
     }
 
     /// Checks permissions for an operation.
@@ -466,16 +474,15 @@ impl AuthInfo {
     pub fn check_permission(
         &self,
         permission: Permission,
-        resource: Option<&MyHandle>
     ) -> Result<(), ApiAuthError> {
         if self.permissions.as_ref().map_err(Clone::clone)?
-            .is_allowed(permission, resource)
+            .is_allowed(permission)
         {
             Ok(())
         }
         else {
             Err(ApiAuthError::insufficient_rights(
-                &self.actor, permission, resource
+                &self.actor, permission
             ))
         }
     }

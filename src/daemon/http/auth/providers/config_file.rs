@@ -16,7 +16,9 @@ use crate::commons::storage::StorageSystem;
 use crate::constants::{PW_HASH_LOG_N, PW_HASH_P, PW_HASH_R};
 use crate::config::Config;
 use crate::daemon::http::auth::crypt;
-use crate::daemon::http::auth::{AuthInfo, LoggedInUser, Permission, RoleMap};
+use crate::daemon::http::auth::{
+    AuthInfo, LoggedInUser, BasicPermission, RoleMap
+};
 use crate::daemon::http::auth::session::{ClientSession, LoginSessionCache};
 use crate::daemon::http::request::HyperRequest;
 use crate::daemon::http::response::HttpResponse;
@@ -252,7 +254,7 @@ impl AuthProvider {
             )
         })?;
 
-        if !role.is_allowed(Permission::Login, None) {
+        if !role.is_allowed(BasicPermission::Login.into()) {
             let reason = format!(
                 "Login denied for user '{username}': \
                  User is not permitted to 'login'",

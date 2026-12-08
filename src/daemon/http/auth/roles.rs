@@ -6,7 +6,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use rpki::ca::idexchange::MyHandle;
 use serde::Deserialize;
-use super::{Permission, PermissionSet};
+use super::{
+    AdminPermissionSet, BasicPermissionSet, CaPermissionSet, ConfPermission,
+    Permission,
+};
 
 
 //------------ Role ----------------------------------------------------------
@@ -14,7 +17,7 @@ use super::{Permission, PermissionSet};
 /// A set of access permissions for resources.
 ///
 /// Roles provide an intermediary for assigning access permissions to users
-/// by managing [permission sets][PermissionSet]. Separete sets can be
+/// by managing [permission sets][PermissionSet]. Separate sets can be
 /// provided for specific resources, all other resources, and requests that
 /// do not operate on resources.
 ///
@@ -24,17 +27,17 @@ use super::{Permission, PermissionSet};
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(from = "RoleConf")]
 pub struct Role {
-    /// Permissions for requests without specific resources.
-    none: PermissionSet,
+    /// Basic permissions for the role.
+    basic: BasicPermissionSet,
 
-    /// Blanket permission for all resources.
-    ///
-    /// This is checked for any resource that isn’t included in
-    /// the `resources` field.
-    any: PermissionSet,
+    /// Permissions for admin tasks.
+    admin: AdminPermissionSet,
 
-    /// Permissions for specific resources.
-    resources: HashMap<MyHandle, PermissionSet>,
+    /// Permissions for access to any CA.
+    any_ca: CaPermissionSet,
+
+    /// Permissions for access to specific CAs.
+    ca: HashMap<MyHandle, CaPermissionSet>,
 }
 
 impl Role {
@@ -42,75 +45,79 @@ impl Role {
     ///
     /// This role allows all access to everything.
     pub fn admin() -> Self {
-        Self::simple(PermissionSet::ANY)
+        Self::simple(
+            BasicPermissionSet::ANY,
+            AdminPermissionSet::ANY,
+            CaPermissionSet::ANY,
+        )
     }
 
     /// Creates the default read-write role.
     ///
-    /// This role uses `PermissionSet::READWRITE` for everything.
+    /// This role uses read-write admin access and read-write access to all
+    /// CAs.
     pub fn readwrite() -> Self {
-        Self::simple(PermissionSet::READWRITE)
+        Self::simple(
+            BasicPermissionSet::READWRITE,
+            AdminPermissionSet::READWRITE,
+            CaPermissionSet::READWRITE,
+        )
     }
 
     /// Creates the default read-only role.
     ///
     /// This role uses `PermissionSet::READONLY` for everything.
     pub fn readonly() -> Self {
-        Self::simple(PermissionSet::READONLY)
+        Self::simple(
+            BasicPermissionSet::READONLY,
+            AdminPermissionSet::READONLY,
+            CaPermissionSet::READONLY,
+        )
     }
 
     /// Creates the special testbed role.
     ///
     /// This role uses `PermissionSet::TESTBED` for everything.
     pub fn testbed() -> Self {
-        Self::simple(PermissionSet::TESTBED)
+        Self::simple(
+            BasicPermissionSet::TESTBED,
+            AdminPermissionSet::TESTBED,
+            CaPermissionSet::TESTBED,
+        )
+
     }
 
     /// Creates the anonymous special role.
     ///
     /// This role allows nothing.
     pub fn anonymous() -> Self {
-        Self::simple(PermissionSet::NONE)
+        Self::simple(
+            BasicPermissionSet::NONE,
+            AdminPermissionSet::NONE,
+            CaPermissionSet::NONE,
+        )
     }
 
     /// Creates a role that uses the provided permission set for all access.
-    pub fn simple(permissions: PermissionSet) -> Self {
-        Self {
-            none: permissions,
-            any: permissions,
-            resources: Default::default()
-        }
-    }
-
-    /// Creates a role that uses the provided set for the given resources.
-    ///
-    /// The role will allow access with the set to non-resource requests and
-    /// all resources provided. Access to all other resources will be denied.
-    pub fn with_resources(
-        permissions: PermissionSet,
-        resources: impl IntoIterator<Item = MyHandle>
+    pub fn simple(
+        basic: BasicPermissionSet,
+        admin: AdminPermissionSet,
+        any_ca: CaPermissionSet,
     ) -> Self {
         Self {
-            none: permissions,
-            any: PermissionSet::NONE,
-            resources: resources.into_iter().map(|handle| {
-                (handle, permissions)
-            }).collect()
+            basic, admin, any_ca,
+            ca: Default::default(),
         }
     }
 
     /// Creates a comples role.
-    ///
-    /// The permission set `none` will be used for non-resource requests.
-    /// The `resources` hash map contains special permission sets for the
-    /// provided resources. The `any` set will be used for all resources
-    /// not mentioned in the hash map.
     pub fn complex(
-        none: PermissionSet,
-        any: PermissionSet,
-        resources: HashMap<MyHandle, PermissionSet>
+        basic: BasicPermissionSet,
+        admin: AdminPermissionSet,
+        any_ca: CaPermissionSet,
+        ca: HashMap<MyHandle, CaPermissionSet>
     ) -> Self {
-        Self { none, any, resources }
+        Self { basic, admin, any_ca, ca }
     }
 
     /// Returns whether access is allowed.
@@ -120,20 +127,15 @@ impl Role {
     /// access for non-resource requests is checked.
     ///
     /// Returns `true` if access is allowed or `false` if not.
-    pub fn is_allowed(
-        &self,
-        permission: Permission,
-        resource: Option<&MyHandle>
-    ) -> bool {
-        match resource {
-            Some(resource) => {
-                match self.resources.get(resource) {
-                    Some(permissions) => permissions.has(permission),
-                    None => self.any.has(permission),
+    pub fn is_allowed(&self, permission: Permission) -> bool {
+        match permission {
+            Permission::Basic(permission) => self.basic.has(permission),
+            Permission::Admin(permission) => self.admin.has(permission),
+            Permission::Ca(permission, handle) => {
+                match self.ca.get(handle) {
+                    Some(target) => target.has(permission),
+                    None => self.any_ca.has(permission),
                 }
-            }
-            None => {
-                self.none.has(permission)
             }
         }
     }
@@ -141,9 +143,49 @@ impl Role {
 
 impl From<RoleConf> for Role {
     fn from(src: RoleConf) -> Self {
+        let mut basic = BasicPermissionSet::NONE;
+        let mut admin = AdminPermissionSet::NONE;
+        let mut ca = CaPermissionSet::NONE;
+
+        for permission in src.permissions {
+            match permission {
+                ConfPermission::Basic(permission) => {
+                    basic = basic.add(permission);
+                }
+                ConfPermission::Admin(permission) => {
+                    admin = admin.add(permission);
+                }
+                ConfPermission::Ca(permission) => {
+                    ca = ca.add(permission);
+                }
+                ConfPermission::Any => {
+                    basic = BasicPermissionSet::ANY;
+                    admin = AdminPermissionSet::ANY;
+                    ca = CaPermissionSet::ANY;
+                }
+                ConfPermission::Read => {
+                    basic = basic.add_set(BasicPermissionSet::CONF_READ);
+                    admin = admin.add_set(AdminPermissionSet::CONF_READ);
+                    ca = ca.add_set(CaPermissionSet::CONF_READ);
+                }
+                ConfPermission::Update => {
+                    basic = basic.add_set(BasicPermissionSet::CONF_UPDATE);
+                    admin = admin.add_set(AdminPermissionSet::CONF_UPDATE);
+                    ca = ca.add_set(CaPermissionSet::CONF_UPDATE);
+                }
+            }
+        }
+
         match src.cas {
-            Some(cas) => Self::with_resources(src.permissions, cas),
-            None => Self::simple(src.permissions)
+            Some(cas) => {
+                Self::complex(
+                    basic,
+                    admin,
+                    CaPermissionSet::NONE,
+                    cas.into_iter().map(|handle| (handle, ca)).collect()
+                )
+            }
+            None => Self::simple(basic, admin, ca)
         }
     }
 }
@@ -158,7 +200,7 @@ impl From<RoleConf> for Role {
 #[derive(Clone, Debug, Deserialize)]
 struct RoleConf {
     /// The permission set to use.
-    permissions: PermissionSet,
+    permissions: Vec<ConfPermission>,
 
     /// An optional list of resources to limit access to.
     ///

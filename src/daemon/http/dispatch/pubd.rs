@@ -3,7 +3,7 @@
 use hyper::Method;
 use rpki::ca::idexchange::PublisherHandle;
 use crate::api::admin::{PublisherList, PublisherSummary};
-use super::super::auth::Permission;
+use super::super::auth::AdminPermission;
 use super::super::request::{PathIter, Request};
 use super::super::response::HttpResponse;
 use super::error::DispatchError;
@@ -14,7 +14,7 @@ pub async fn dispatch(
     request: Request<'_>,
     mut path: PathIter<'_>,
 ) -> Result<HttpResponse, DispatchError> {
-    request.check_permission(Permission::PubAdmin, None)?;
+    request.check_permission(AdminPermission::PubAdmin)?;
 
     match path.next() {
         Some("delete") => delete(request, path).await,
@@ -35,9 +35,7 @@ async fn delete(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(
-        Permission::PubAdmin, None
-    )?;
+    let (request, _) = request.proceed_permitted(AdminPermission::PubAdmin)?;
     let (server, criteria) = request.read_json().await?;
     server.krill().delete_matching_files(criteria).await?;
     Ok(HttpResponse::ok())
@@ -54,7 +52,7 @@ async fn init(
     match *request.method() {
         Method::POST => {
             let (request, _) = request.proceed_permitted(
-                Permission::PubAdmin, None
+                AdminPermission::PubAdmin
             )?;
             let (server, uris) = request.read_json().await?;
             server.krill().repository_init(uris).await?;
@@ -62,7 +60,7 @@ async fn init(
         }
         Method::DELETE => {
             let (request, _) = request.proceed_permitted(
-                Permission::PubAdmin, None
+                AdminPermission::PubAdmin
             )?;
             let server = request.empty()?;
             server.krill().repository_clear().await?;
@@ -93,7 +91,7 @@ async fn publishers_index(
     match *request.method() {
         Method::GET => {
             let (request, _) = request.proceed_permitted(
-                Permission::PubList, None
+                AdminPermission::PubList
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -108,7 +106,7 @@ async fn publishers_index(
         }
         Method::POST => {
             let (request, auth) = request.proceed_permitted(
-                Permission::PubCreate, None
+                AdminPermission::PubCreate
             )?;
             let (server, pbl) = request.read_json().await?;
             Ok(HttpResponse::json(
@@ -145,7 +143,7 @@ async fn publishers_publisher_index(
     match *request.method() {
         Method::GET => {
             let (request, _) = request.proceed_permitted(
-                Permission::PubRead, None
+                AdminPermission::PubRead
             )?;
             let server = request.empty()?;
             Ok(HttpResponse::json(
@@ -154,7 +152,7 @@ async fn publishers_publisher_index(
         }
         Method::DELETE => {
             let (request, auth) = request.proceed_permitted(
-                Permission::PubDelete, None
+                AdminPermission::PubDelete
             )?;
             let server = request.empty()?;
             server.krill().remove_publisher(
@@ -173,7 +171,7 @@ async fn publishers_publisher_response(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(Permission::PubRead, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::PubRead)?;
     let server = request.empty()?;
     Ok(HttpResponse::json(
         &server.krill().repository_response(publisher).await?
@@ -187,7 +185,7 @@ async fn publishers_publisher_response_xml(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted(Permission::PubRead, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::PubRead)?;
     let server = request.empty()?;
     Ok(HttpResponse::xml(
         server.krill().repository_response(publisher).await?.to_xml_vec()
@@ -203,7 +201,7 @@ async fn session_reset(
 ) -> Result<HttpResponse, DispatchError> {
     path.check_exhausted()?;
     request.check_post()?;
-    let (request, _) = request.proceed_permitted(Permission::PubAdmin, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::PubAdmin)?;
     let server = request.empty()?;
     server.krill().repository_session_reset().await?;
     Ok(HttpResponse::ok())
@@ -219,7 +217,7 @@ async fn stale(
     let seconds = path.parse_opt_next()?.unwrap_or(0);
     path.check_exhausted()?;
     request.check_get()?;
-    let (request, _) = request.proceed_permitted( Permission::PubList, None)?;
+    let (request, _) = request.proceed_permitted(AdminPermission::PubList)?;
     let server = request.empty()?;
     let stats = server.krill().repo_stats().await?;
     Ok(HttpResponse::json(
