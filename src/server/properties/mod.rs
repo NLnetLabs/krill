@@ -301,11 +301,10 @@ pub struct PropertiesManager {
 impl PropertiesManager {
     pub fn create(
         storage: &StorageSystem,
-        use_history_cache: bool,
     ) -> KrillResult<Self> {
         let main_key = MyHandle::from_str(PROPERTIES_DFLT_NAME).unwrap();
         let store = AggregateStore::create(
-            storage, PROPERTIES_NS, use_history_cache
+            storage, PROPERTIES_NS
         )?;
         
         Ok(PropertiesManager {
@@ -368,7 +367,7 @@ mod tests {
     fn init_properties() {
         test::test_in_memory(|storage_uri| {
             let properties_mgr =
-                PropertiesManager::create(storage_uri, false).unwrap();
+                PropertiesManager::create(storage_uri).unwrap();
 
             // Should not be initialised on first use.
             assert!(!properties_mgr.is_initialized());

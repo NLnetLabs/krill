@@ -2,6 +2,7 @@
 //! event that occurred, or planned (e.g. re-publishing).
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::mpsc;
 use std::time::Duration;
 use log::{debug, error, info, warn};
@@ -189,6 +190,10 @@ fn process_task(
         Task::SweepLoginCache => {
             // Don’t do anything. These are deprecated.
             Ok(TaskResult::Done)
+        }
+
+        Task::ArchiveCaCommands { ca_handle, limit } => {
+            archive_ca_commands(krill, ca_handle, limit)
         }
     }
 }
@@ -526,7 +531,7 @@ fn update_snapshots(krill: &KrillRuntime) -> Result<TaskResult, FatalError> {
         storage: &StorageSystem,
         namespace: &Ident,
     ) {
-        match AggregateStore::<A>::create(storage, namespace, false) {
+        match AggregateStore::<A>::create(storage, namespace) {
             Err(e) => {
                 // Note: this is highly unlikely.. probably something else
                 // is broken and Krill       would
@@ -708,5 +713,18 @@ fn unexpected_key(
         debug!("Dropping task for surplus key for removed CA {ca_handle}");
         Ok(TaskResult::Done)
     }
+}
+
+fn archive_ca_commands(
+    krill: &SlowKrillRuntime,
+    ca_handle: CaHandle,
+    limit: NonZeroUsize,
+) -> Result<TaskResult, FatalError> {
+    if krill.ca_manager().has_ca(&ca_handle).map_err(FatalError)? {
+        krill.ca_manager().archive_ca_commands(
+            ca_handle, limit,
+        ).map_err(FatalError)?;
+    }
+    Ok(TaskResult::Done)
 }
 

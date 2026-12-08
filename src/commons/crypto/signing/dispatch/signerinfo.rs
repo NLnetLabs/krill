@@ -448,7 +448,7 @@ impl SignerMapper {
     /// of the given work dir.
     pub fn build(storage: &StorageSystem) -> KrillResult<SignerMapper> {
         let store = AggregateStore::<SignerInfo>::create(
-            storage, SIGNERS_NS, true,
+            storage, SIGNERS_NS
         )?;
         Ok(SignerMapper { store })
     }

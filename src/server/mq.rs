@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::borrow::Cow;
+use std::num::NonZeroUsize;
 use log::{debug, error, trace, warn};
 use rpki::ca::idexchange::{CaHandle, ParentHandle};
 use rpki::ca::provisioning::{ResourceClassName, RevocationRequest};
@@ -83,6 +84,11 @@ pub enum Task {
     UpdateSnapshots,
 
     RrdpUpdateIfNeeded,
+
+    ArchiveCaCommands {
+        ca_handle: CaHandle,
+        limit: NonZeroUsize,
+    },
 
     // The following tasks are deprecated. They may, however, still be in the
     // task queue and currently the scheduler panics on unknown tasks, so we
@@ -214,6 +220,13 @@ impl Task {
                     const { Ident::make("refresh_bgp_announcements_info") }
                 )
             }
+            Task::ArchiveCaCommands { ca_handle, .. } => {
+                Cow::Owned(
+                    Ident::builder(
+                        const { Ident::make("archive_ca_commands_") }
+                    ).push_handle(ca_handle).finish()
+                )
+            }
         }
     }
 }
@@ -265,6 +278,12 @@ impl fmt::Display for Task {
             Task::SweepLoginCache => write!(f, "sweep up expired logins"),
             Task::RefreshAnnouncementsInfo => {
                 write!(f, "refresh BGP announcements info")
+            }
+            Task::ArchiveCaCommands { ca_handle, .. } => {
+                write!(
+                    f,
+                    "archive commands for CA '{ca_handle}'"
+                )
             }
         }
     }
