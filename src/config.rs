@@ -1662,6 +1662,10 @@ impl Config {
                 "Deprecated option 'use_history_cache' encountered \
                  in config file."
             );
+            warn!(
+                "Please remove the option. Krill 0.18 will fail to start \
+                 if it is still present."
+            );
         }
 
         Ok(())
