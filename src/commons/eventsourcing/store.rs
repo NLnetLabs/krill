@@ -123,7 +123,8 @@ impl<A: Aggregate> AggregateStore<A> {
     /// Returns whether an instance with the given handle exists.
     pub fn has(&self, id: &MyHandle) -> Result<bool, AggregateStoreError> {
         Ok(self.kv.has(
-            Some(&Self::scope_for_agg(id)), &Self::key_for_command(0)
+            Some(&Self::scope_for_agg(id)),
+            &CommandKey::from_version(0).to_ident()
         )?)
     }
 
@@ -155,7 +156,8 @@ impl<A: Aggregate> AggregateStore<A> {
         version: u64,
     ) -> Result<StoredCommand<A>, AggregateStoreError> {
         match self.kv.get(
-            Some(&Self::scope_for_agg(id)), &Self::key_for_command(version)
+            Some(&Self::scope_for_agg(id)),
+            &CommandKey::from_version(version).to_ident()
         )? {
             Some(cmd) => Ok(cmd),
             None => {
@@ -187,9 +189,7 @@ impl<A: Aggregate> AggregateStore<A> {
         let scope = Self::scope_for_agg(cmd.handle());
 
         self.kv.execute(Some(&scope), |kv| {
-            let init_command_key = Self::key_for_command(0);
-
-            if kv.has(Some(&scope), &init_command_key)? {
+            if kv.has(Some(&scope), CommandKey::INIT_IDENT)? {
                 // This is no good.. this aggregate already exists.
                 Ok(Err(A::Error::from(
                     AggregateStoreError::DuplicateAggregate(
@@ -217,7 +217,7 @@ impl<A: Aggregate> AggregateStore<A> {
                             .finish_with_init_event(init_event);
 
                         kv.store(
-                            Some(&scope), &init_command_key,
+                            Some(&scope), CommandKey::INIT_IDENT,
                             &processed_command
                         )?;
 
@@ -296,9 +296,8 @@ impl<A: Aggregate> AggregateStore<A> {
                         None => {
                             // No snapshot either. Get the init command and
                             // apply it.
-                            let init_key = Self::key_for_command(0);
                             match kv.get::<StoredCommand<A>>(
-                                Some(&scope), &init_key
+                                Some(&scope), CommandKey::INIT_IDENT,
                             )? {
                                 Some(init_command) => {
                                     trace!("found init command for {handle}");
@@ -342,8 +341,10 @@ impl<A: Aggregate> AggregateStore<A> {
             //
             // XXX This looks up the next version twice which can probably
             //     be avoided.
-            let next_command = Self::key_for_command(agg.version());
-            if kv.has(Some(&scope), &next_command)? {
+            if kv.has(
+                Some(&scope),
+                &CommandKey::from_version(agg.version()).to_ident()
+            )? {
                 let aggregate = Arc::make_mut(&mut agg);
 
                 // check and apply any applicable processed commands until:
@@ -352,9 +353,11 @@ impl<A: Aggregate> AggregateStore<A> {
                 loop {
                     let version = aggregate.version();
 
-                    let key = Self::key_for_command(version);
+                    let key = CommandKey::from_version(version);
 
-                    match kv.get::<StoredCommand<A>>(Some(&scope), &key)? {
+                    match kv.get::<StoredCommand<A>>(
+                        Some(&scope), &key.to_ident(),
+                    )? {
                         None => break,
                         Some(command) => {
                             trace!(
@@ -382,7 +385,9 @@ impl<A: Aggregate> AggregateStore<A> {
                     cmd.store(),
                 );
 
-                let command_key = Self::key_for_command(version);
+                let command_key = CommandKey::from_version(
+                    version
+                ).to_ident();
 
                 // The new command key MUST NOT be in use. If it is in use,
                 // then this points to a bug in Krill transaction/locking
@@ -548,36 +553,33 @@ impl<A: Aggregate> AggregateStore<A> {
             // Collect the list of commands we are going to archive.
             let commands = kv.list_keys(Some(&scope))?;
             let mut commands: Vec<_> = commands.into_iter().filter_map(|key| {
-                let count = key.as_str().strip_prefix(
-                    "command-"
-                )?.strip_suffix(".json")?;
-                let Ok(count) = u64::from_str(count) else {
-                    return None;
-                };
-                if count > version {
-                    return None;
+                let key = CommandKey::from_ident(&key)?;
+                if key.version() > version {
+                    return None
                 }
-                Some((key, count))
+                Some(key)
             }).collect();
             if commands.is_empty() {
                 warn!("Nothing to archive for {handle}: no commands found.");
                 return Ok(Ok(()))
             }
-            commands.sort_by_key(|cmd| cmd.1);
+            commands.sort();
 
             for chunk in commands.chunks(limit.into()) {
                 // Create the archive and add all the commands.
                 let mut archive = AggregateArchive {
-                    start: chunk.first().map(|item| item.1).unwrap_or(0),
-                    end: chunk.last().map(|item| item.1).unwrap_or(0),
+                    start: chunk.first().map(|item| {
+                        item.version()
+                    }).unwrap_or(0),
+                    end: chunk.last().map(|item| item.version()).unwrap_or(0),
                     krill_version: KrillVersion::code_version(),
                     handle: handle.clone(),
                     commands: Vec::new(),
                 };
 
-                for (key, _) in chunk {
+                for key in chunk {
                     let command = kv.get::<StoredCommand<A>>(
-                        Some(&scope), key
+                        Some(&scope), &key.to_ident()
                     )?;
                     if let Some(command) = command {
                         archive.commands.push(
@@ -588,13 +590,14 @@ impl<A: Aggregate> AggregateStore<A> {
 
                 // Store the archive.
                 kv.store(
-                    Some(&scope), &Self::key_for_archive(archive.start),
+                    Some(&scope),
+                    &ArchiveKey::from_version(archive.start).to_ident(),
                     &archive
                 )?;
 
                 // Delete all the commands.
-                for (key, _) in chunk {
-                    kv.delete(Some(&scope), key)?;
+                for key in chunk {
+                    kv.delete(Some(&scope), &key.to_ident())?;
                 }
             }
 
@@ -676,27 +679,89 @@ impl<A: Aggregate> AggregateStore<A> {
     const fn key_for_snapshot() -> &'static Ident {
         const { Ident::make("snapshot.json") }
     }
+}
 
-    /// Returns the key for the command for an aggregate and version.
-    fn key_for_command(version: u64) -> Box<Ident> {
+
+//------------ CommandKey ----------------------------------------------------
+
+/// The key-value store key for a command.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct CommandKey {
+    version: u64,
+}
+
+impl CommandKey {
+    /// Creates a new command key from the command version.
+    pub fn from_version(version: u64) -> Self {
+        Self { version }
+    }
+
+    /// Tries to parse a key into a command key.
+    ///
+    /// If the provided key is not a command key, returns `None`.
+    pub fn from_ident(key: &Ident) -> Option<Self> {
+        let version = key.as_str().strip_prefix(
+            "command-"
+        )?.strip_suffix(".json")?;
+        u64::from_str(version).ok().map(Self::from_version)
+    }
+
+    /// Returns the identifier matching this command key.
+    pub fn to_ident(self) -> Box<Ident> {
         Ident::builder(
             const { Ident::make("command-") }
         ).push_u64(
-            version
+            self.version
         ).finish_with_extension(
             const { Ident::make("json") }
         )
     }
 
-    /// Returns the key for the archive starting at the given version.
-    fn key_for_archive(version: u64) -> Box<Ident> {
+    /// Returns the version number of the command key.
+    pub fn version(self) -> u64 {
+        self.version
+    }
+
+    /// The ident for the command with version 0.
+    pub const INIT_IDENT: &'static Ident = Ident::make("command-0.json");
+}
+
+impl fmt::Display for CommandKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "command-{}.json", self.version)
+    }
+}
+
+
+//------------ ArchiveKey ----------------------------------------------------
+
+/// The key-value store key for a command.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ArchiveKey {
+    version: u64,
+}
+
+impl ArchiveKey {
+    /// Creates a new command key from the command version.
+    pub fn from_version(version: u64) -> Self {
+        Self { version }
+    }
+
+    /// Returns the identifier matching this command key.
+    pub fn to_ident(self) -> Box<Ident> {
         Ident::builder(
             const { Ident::make("archive-") }
         ).push_u64(
-            version
+            self.version
         ).finish_with_extension(
             const { Ident::make("json") }
         )
+    }
+}
+
+impl fmt::Display for ArchiveKey {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "archove-{}.json", self.version)
     }
 }
 
@@ -840,11 +905,9 @@ impl<'a, A: Aggregate> HistoryCommandIter<'a, A> {
         let scope = AggregateStore::<A>::scope_for_agg(
             self.handle
         );
-        let command_key = AggregateStore::<A>::key_for_command(
-            self.next_version
-        );
+        let command_key = CommandKey::from_version(self.next_version);
         if let Some(command) = self.store.kv.get::<StoredCommand<A>>(
-            Some(&scope), &command_key
+            Some(&scope), &command_key.to_ident()
         )? {
             self.next_version = self.next_version.checked_add(
                 1
@@ -859,11 +922,9 @@ impl<'a, A: Aggregate> HistoryCommandIter<'a, A> {
         }
 
         // Try to load the next archive.
-        let archive_key = AggregateStore::<A>::key_for_archive(
-            self.next_version
-        );
+        let archive_key = ArchiveKey::from_version(self.next_version);
         if let Some(archive) = self.store.kv.get::<AggregateArchive<A>>(
-            Some(&scope), &archive_key
+            Some(&scope), &archive_key.to_ident()
         )? {
             let Some(res) = archive.commands.first() else {
                 return Err(AggregateStoreError::KeyStoreError(
