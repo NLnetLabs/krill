@@ -128,22 +128,6 @@ for Krill installations is /var/lib/krill/data/
     storage_uri = "/var/lib/krill/data/"
 
 
-**use_history_cache**
-
-Krill keeps meta-information on all past changes for each CA
-and the Publication Server. This information is cached by default
-to ensure that the history (audit log) API is fast.
-
-However, this data can add up over time, so operators of
-instances with many CAs or a lot of historical may choose
-to turn this off to save memory. Note that memory will still
-be used temporarily in case the history API is accessed.
-
-.. code-block:: toml
-
-    use_history_cache = true
-
-
 **tls_keys_dir**
 
 Specify the location of the TLS directory for Krill's built-in HTTPS server. 

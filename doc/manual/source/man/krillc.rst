@@ -796,6 +796,21 @@ Manually trigger refresh/republish/resync for all CAs
     
     Force all CAs to sync with their repo server
 
+    .. subcmd:: archive
+
+    Archive commands for all CAs.
+
+    Instead of keeping each command in a single file in the file system,
+    the commands will be collected into archive files. This can become
+    necessary for busy system that create lots of commands.
+
+    *OPTIONS*
+
+       .. option:: --limit=<LIMIT>
+
+       The maximum number of commands per archive file. If there are more
+       commands to archive, multiple archives will be created.
+
 See also
 --------
 
