@@ -150,13 +150,13 @@ impl From<RoleConf> for Role {
         for permission in src.permissions {
             match permission {
                 ConfPermission::Basic(permission) => {
-                    basic.add(permission);
+                    basic = basic.add(permission);
                 }
                 ConfPermission::Admin(permission) => {
-                    admin.add(permission);
+                    admin = admin.add(permission);
                 }
                 ConfPermission::Ca(permission) => {
-                    ca.add(permission);
+                    ca = ca.add(permission);
                 }
                 ConfPermission::Any => {
                     basic = BasicPermissionSet::ANY;
@@ -164,14 +164,14 @@ impl From<RoleConf> for Role {
                     ca = CaPermissionSet::ANY;
                 }
                 ConfPermission::Read => {
-                    basic.add_set(BasicPermissionSet::CONF_READ);
-                    admin.add_set(AdminPermissionSet::CONF_READ);
-                    ca.add_set(CaPermissionSet::CONF_READ);
+                    basic = basic.add_set(BasicPermissionSet::CONF_READ);
+                    admin = admin.add_set(AdminPermissionSet::CONF_READ);
+                    ca = ca.add_set(CaPermissionSet::CONF_READ);
                 }
                 ConfPermission::Update => {
-                    basic.add_set(BasicPermissionSet::CONF_UPDATE);
-                    admin.add_set(AdminPermissionSet::CONF_UPDATE);
-                    ca.add_set(CaPermissionSet::CONF_UPDATE);
+                    basic = basic.add_set(BasicPermissionSet::CONF_UPDATE);
+                    admin = admin.add_set(AdminPermissionSet::CONF_UPDATE);
+                    ca = ca.add_set(CaPermissionSet::CONF_UPDATE);
                 }
             }
         }

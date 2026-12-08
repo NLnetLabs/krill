@@ -158,14 +158,17 @@ impl BasicPermissionSet {
         1u32 << (permission as u32)
     }
 
+    #[must_use]
     pub const fn add(self, permission: BasicPermission) -> Self {
         Self(self.0 | Self::mask(permission))
     }
 
+    #[must_use]
     pub const fn add_set(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
+    #[must_use]
     pub const fn remove(self, permission: BasicPermission) -> Self {
         Self(self.0 & !Self::mask(permission))
     }
@@ -200,14 +203,17 @@ impl AdminPermissionSet {
         1u32 << (permission as u32)
     }
 
+    #[must_use]
     pub const fn add(self, permission: AdminPermission) -> Self {
         Self(self.0 | Self::mask(permission))
     }
 
+    #[must_use]
     pub const fn add_set(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
+    #[must_use]
     pub const fn remove(self, permission: AdminPermission) -> Self {
         Self(self.0 & !Self::mask(permission))
     }
@@ -238,19 +244,21 @@ impl AdminPermissionSet {
 pub struct CaPermissionSet(u32);
 
 impl CaPermissionSet {
-
     const fn mask(permission: CaPermission) -> u32 {
         1u32 << (permission as u32)
     }
 
+    #[must_use]
     pub const fn add(self, permission: CaPermission) -> Self {
         Self(self.0 | Self::mask(permission))
     }
 
+    #[must_use]
     pub const fn add_set(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
+    #[must_use]
     pub const fn remove(self, permission: CaPermission) -> Self {
         Self(self.0 & !Self::mask(permission))
     }
